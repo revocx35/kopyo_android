@@ -1,0 +1,145 @@
+package io.github.revocx35.kopyo.data
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.os.StatFs
+import coil3.SingletonImageLoader
+import io.github.revocx35.kopyo.BuildConfig
+import io.github.revocx35.kopyo.core.ApiException
+import io.github.revocx35.kopyo.core.Authentik
+import io.github.revocx35.kopyo.core.CookieStore
+import io.github.revocx35.kopyo.core.Downloads
+import io.github.revocx35.kopyo.core.KopyoClient
+import io.github.revocx35.kopyo.core.ServerAddress
+import io.github.revocx35.kopyo.core.SessionJar
+import io.github.revocx35.kopyo.core.User
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+/** Everything the app shares. One server, one account. */
+class AppGraph(val context: Context) {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val prefs = Prefs(context)
+    val caps = Caps(context)
+    val trust = ServerTrust(context)
+
+    /** For authentik itself: the system's certificates, no cookies, nothing of Kopyo's. */
+    private val plain = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).followRedirects(false).build()
+    val authentik = Authentik(KeystoreAuthentikStore(context), plain)
+
+    private val session = object : CookieStore {
+        private val box = KeystoreBox(context, "session.bin", "kopyo_session")
+        private var loaded = false
+        override var cookie: String? = null
+            get() = synchronized(this) { if (!loaded) { field = box.read(); loaded = true }; field }
+            set(v) = synchronized(this) { loaded = true; if (field != v) { field = v; box.write(v) } }
+    }
+    private val jar = SessionJar(session)
+
+    /** The only client that talks to Kopyo: API, pictures, video and downloads. */
+    val http: OkHttpClient = OkHttpClient.Builder()
+        .sslSocketFactory(trust.socketFactory, trust)
+        .hostnameVerifier(trust.hostnameVerifier)
+        .cookieJar(jar)
+        .followRedirects(false)
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .addInterceptor { it.proceed(it.request().newBuilder().header("User-Agent", "Kopyo Android ${BuildConfig.VERSION_NAME}").build()) }
+        .addInterceptor(authentik.interceptor)
+        .addNetworkInterceptor(authentik.networkInterceptor)
+        .build()
+
+    private val videos = File(context.filesDir, "offline")
+    val downloads = Downloads(videos, { free() })
+    fun free(): Long = runCatching { StatFs(context.filesDir.path).availableBytes }.getOrDefault(0L)
+
+    val client = MutableStateFlow<KopyoClient?>(null)
+    /** Null: nobody is signed in. Kept while the server is away. */
+    val me = MutableStateFlow<User?>(null)
+    /** Why the server can't be used right now, if so. */
+    val trouble = MutableStateFlow<ApiException?>(null)
+
+    fun start() {
+        val url = prefs.server.toHttpUrlOrNull() ?: return
+        connect(url)
+        if (session.cookie != null && prefs.username.isNotEmpty()) {
+            me.value = User(username = prefs.username, role = prefs.role)
+            scope.launch { refresh() }
+        }
+    }
+
+    /** Point the app at a server. Its session is only known after [refresh] or a sign-in. */
+    fun connect(url: HttpUrl): KopyoClient {
+        client.value?.let { if (ServerAddress.same(it.server, url)) return it }
+        jar.server = url
+        trust.serverHost = url.host
+        return KopyoClient(url, http).also {
+            it.onLost = { scope.launch { if (me.value != null) { me.value = null; trouble.value = null } } }
+            client.value = it
+        }
+    }
+
+    /** Ask the server who we are. True when signed in. */
+    suspend fun refresh(): Boolean {
+        val c = client.value ?: return false
+        return try {
+            val s = c.session()
+            trouble.value = null
+            val u = s.user
+            if (s.logged_in && u != null) {
+                if (prefs.server != c.server.toString()) prefs.server = c.server.toString()
+                prefs.username = u.username
+                prefs.role = u.role
+                me.value = u
+                if (downloads.hasWork) DownloadWorker.enqueue(this)
+                scope.launch { flush() }
+                true
+            } else { me.value = null; false }
+        } catch (e: ApiException) {
+            trouble.value = e
+            false
+        }
+    }
+
+    /** Somewhere in the app the server did or did not answer. */
+    fun heard(e: ApiException?) {
+        if (e == null) { if (trouble.value != null) scope.launch { refresh() } } else if (e.code <= 0) trouble.value = e
+    }
+
+    suspend fun signOut() {
+        val c = client.value
+        DownloadWorker.cancel(context)
+        runCatching { flush() }
+        runCatching { c?.logout() }
+        withContext(Dispatchers.IO) { authentik.signOut(); downloads.clear() }
+        session.cookie = null
+        prefs.forgetAccount()
+        SingletonImageLoader.get(context).run { memoryCache?.clear(); withContext(Dispatchers.IO) { diskCache?.clear() } }
+        me.value = null
+    }
+
+    // -- where people are --------------------------------------------------------------------------------------------
+    fun saw(mediaId: Int, position: Double) {
+        val at = System.currentTimeMillis() / 1000.0 + prefs.ahead
+        scope.launch {
+            withContext(Dispatchers.IO) { downloads.saw(mediaId, position, at, prefs.username) }
+            flush()
+        }
+    }
+
+    suspend fun flush() {
+        val c = client.value ?: return
+        if (me.value != null) withContext(Dispatchers.IO) { runCatching { downloads.flush(c, prefs.username) } }
+    }
+
+    val metered: Boolean get() = context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
+}

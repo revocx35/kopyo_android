@@ -1,0 +1,165 @@
+package io.github.revocx35.kopyo.core
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+class DownloadsTest {
+    @get:Rule val tmp = TemporaryFolder()
+    private val kopyo = FakeKopyo()
+    private var free = Long.MAX_VALUE
+    private lateinit var d: Downloads
+    private val film = Title(key = "tt1", kind = "movie", title = "X", next = Next(media_id = 7, duration = 100.0))
+    private val show = Title(key = "tt2", kind = "show", title = "Y")
+
+    @Before fun open() { kopyo.store.cookie = "abc"; d = reopen() }
+    @After fun close() = kopyo.close()
+    private fun reopen() = Downloads(File(tmp.root, "offline"), { free })
+    private fun run(d: Downloads = this.d) = runBlocking { d.run(kopyo.client(), "alex", 10) }
+    private val only get() = d.items.value.single()
+
+    @Test fun `a film is converted, fetched and playable without the server`() {
+        d.add(film, emptyList(), Quality(720, audio = "tr"), "alex")
+        run()
+        assertTrue(only.toString(), only.done)
+        assertEquals(720, only.height)
+        assertArrayEquals(kopyo.film, d.video(only).readBytes())
+        assertTrue("the server's copy is dropped", kopyo.jobs.isEmpty())
+        kopyo.close()
+        val again = reopen()
+        val x = again.ready(7)!!
+        assertEquals(listOf("s1"), again.subtitles(x).map { it.ref })           // Finnish was not wanted
+        assertEquals("Hello\nthere", textAt(again.cues(x, "s1")!!, 2.2))
+        assertEquals(kopyo.film.size.toLong(), again.used)
+    }
+
+    @Test fun `a broken transfer goes on where it stopped, also after a restart of the app`() {
+        kopyo.cutAfter = 1_000_000
+        d.add(film, emptyList(), Quality(), "alex")
+        try { run(); fail() } catch (e: ApiException) { assertTrue(e.passing) }
+        assertFalse(only.done)
+        d = reopen()
+        assertEquals(1_000_000L, only.have)
+        run()
+        assertEquals(listOf(null, "bytes=1000000-"), kopyo.ranges)
+        assertArrayEquals(kopyo.film, d.video(only).readBytes())
+    }
+
+    @Test fun `a job the server lost starts again from nothing`() {
+        kopyo.cutAfter = 1_000_000
+        d.add(film, emptyList(), Quality(), "alex")
+        try { run(); fail() } catch (_: ApiException) { }
+        kopyo.jobs.clear()
+        run()
+        assertTrue(only.done)
+        assertEquals(listOf(null, null), kopyo.ranges)
+        assertArrayEquals(kopyo.film, d.video(only).readBytes())
+    }
+
+    @Test fun `a file of another size is never glued together`() {
+        kopyo.cutAfter = 1_000_000
+        d.add(film, emptyList(), Quality(), "alex")
+        try { run(); fail() } catch (_: ApiException) { }
+        kopyo.sent = ByteArray(2_000_000)
+        run()
+        assertEquals(DownloadState.Failed, only.state)
+        assertFalse(d.video(only).exists())
+    }
+
+    @Test fun `no room, a failed conversion, and another try`() {
+        free = 1000
+        d.add(film, emptyList(), Quality(), "alex")
+        run()
+        assertEquals(DownloadState.Failed, only.state)
+        assertTrue(only.error, "room" in only.error)
+        free = Long.MAX_VALUE
+        d.resume(only.id)
+        kopyo.jobs.keys.forEach { kopyo.jobs[it] = "failed" }
+        run()
+        assertEquals("Broken.", only.error)
+        d.resume(only.id)
+        run()
+        assertTrue(only.done)
+    }
+
+    @Test fun `a season, once each, and removing while it runs`() = runBlocking {
+        val eps = (1..8).map { Episode(season = 1, episode = it, media_id = 10 + it, duration = 100.0) } +
+            Episode(season = 1, episode = 9, media_id = 18) + Episode(season = 1, episode = 10)
+        d.add(show, eps, Quality(480), "alex")
+        d.add(show, eps, Quality(720), "alex")
+        assertEquals(8, d.items.value.size)
+        val work = async(Dispatchers.Default) { d.run(kopyo.client(), "alex", 10) }
+        while (d.items.value.none { it.done }) delay(5)
+        val gone = d.items.value.last()
+        d.remove(listOf(gone.id))
+        work.await()
+        assertEquals(7, d.items.value.count { it.done })
+        assertNull(d.find(gone.id))
+        assertFalse(d.folder(gone).exists())
+        assertTrue(kopyo.jobs.isEmpty())
+    }
+
+    @Test fun `cancelling and pausing keep what is there`() = runBlocking {
+        d.add(film, emptyList(), Quality(), "alex")
+        d.pause(only.id)
+        d.run(kopyo.client(), "alex", 10)                                       // nothing to do
+        assertEquals(DownloadState.Paused, only.state)
+        d.resume(only.id)
+        val work = async(Dispatchers.Default) { d.run(kopyo.client(), "alex", 10) }
+        while (only.job.isEmpty()) delay(2)
+        work.cancelAndJoin()
+        d.run(kopyo.client(), "alex", 10)
+        assertTrue(only.done)
+        assertEquals(1, kopyo.asked.count { it == "POST /api/offline" })
+    }
+
+    @Test fun `somebody else's downloads wait for them`() {
+        d.add(film, emptyList(), Quality(), "deniz")
+        run()
+        assertEquals(DownloadState.Waiting, only.state)
+        assertTrue(kopyo.jobs.isEmpty())
+    }
+
+    @Test fun `places are kept offline and told later`() = runBlocking {
+        d.add(film, emptyList(), Quality(), "alex")
+        d.run(kopyo.client(), "alex", 10)
+        d.saw(7, 40.0, 1000.0, "alex")
+        d.saw(7, 50.5, 1010.0, "alex")
+        assertEquals(50.5, only.position, 0.0)
+        kopyo.down = true
+        try { d.flush(kopyo.client(), "alex"); fail() } catch (_: ApiException) { }
+        kopyo.down = false
+        d = reopen()
+        d.flush(kopyo.client(), "alex")
+        assertEquals(listOf("""{"media_id":7,"position":50.5,"at":1010.0}"""), kopyo.progress)
+        assertTrue(d.pending("alex").isEmpty())
+        d.saw(7, 90.5, 1020.0, "alex")                                          // the credits
+        assertTrue(only.watched)
+        assertEquals(0.0, only.position, 0.0)
+    }
+
+    @Test fun `the best match for a wish`() {
+        val o = OfflineOptions(smaller = listOf(Smaller(1080, "h264", 50), Smaller(1080, "hevc", 30), Smaller(480, "h264", 9)),
+            original = Original(size = 100, height = 2160), audios = listOf(AudioTrack(1, "en"), AudioTrack(2, "tr", default = true)))
+        assertEquals(Pick(1080, "hevc", 30, 2), pick(o, Quality(1080, "hevc")))
+        assertEquals(Pick(480, "h264", 9, 1), pick(o, Quality(720, "h264", "en")))
+        assertEquals(Pick(0, "", 100, 2), pick(o, Quality(0)))
+        assertEquals(Pick(0, "", 100, 2), pick(o, Quality(360)))
+        // 720p was not offered because the file is small already
+        assertEquals(0, pick(o.copy(original = Original(100, 720), smaller = listOf(Smaller(480, "h264", 80))), Quality(720)).height)
+    }
+}
