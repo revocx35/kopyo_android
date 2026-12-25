@@ -2,7 +2,7 @@
 """The app on an emulated folding phone: opened, half open on a table, and closed in the middle of a film.
 
 Setup like e2e.py, with a folding device:  AVD=kopyo_fold scripts/emulator.sh start  (AGENTS.md says how to make one)
-  scripts/fold.py [apk]
+  scripts/fold.py [apk]        --signed-in: use the app as it is there
 Pictures land in build/fold/. Look at them: this script only checks what can be measured.
 """
 import re
@@ -18,8 +18,7 @@ CLOSED, HALF, OPENED = "0", "1", "2"
 def fold(state, turned=False):
     """turned: a quarter turn, so that the bend lies flat like that of a laptop."""
     shell("cmd", "device_state", "state", state)
-    shell("settings", "put", "system", "accelerometer_rotation", "0")
-    shell("settings", "put", "system", "user_rotation", "1" if turned else "0")
+    shell("wm", "user-rotation", "lock", "1" if turned else "0")
     time.sleep(4)
     shell("input", "keyevent", "KEYCODE_WAKEUP")
     shell("wm", "dismiss-keyguard")
@@ -36,8 +35,15 @@ def main(apk):
     e2e.os.makedirs(e2e.OUT, exist_ok=True)
     shell("settings", "put", "secure", "immersive_mode_confirmations", "confirmed")
     e2e.adb("logcat", "-b", "crash", "-c", check=False)
+    api = e2e.Api()
+    film = next(t for t in api("/api/library")["titles"] if t["title"].startswith("Big Buck"))
+    api("/api/watched", {"key": film["key"], "watched": False})      # it is short: going on from the last run would reach its end
     fold(OPENED)
-    e2e.sign_in(apk)
+    if "--signed-in" not in sys.argv:
+        e2e.sign_in(apk)
+    else:
+        shell("am", "force-stop", PKG)
+        shell("am", "start", "-W", "-n", f"{PKG}/.MainActivity")
     assert abs(left("Home") - left("Discover")) < 40, "opened, the tabs belong at the side, one below the other"
     tap("Shows")
     tap("Pioneer One.*")
@@ -73,6 +79,8 @@ def main(apk):
     step("closed in the middle of the film, same place")
     shell("input", "keyevent", "KEYCODE_BACK")
     time.sleep(2)
+    shell("wm", "user-rotation", "lock", "0")      # Android remembers a lock for every position of the fold
+    time.sleep(3)
     if look("Back") is not None:
         tap("Back")
     shot("closed")
