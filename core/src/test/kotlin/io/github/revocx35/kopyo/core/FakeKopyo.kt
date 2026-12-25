@@ -49,7 +49,8 @@ class FakeKopyo : AutoCloseable {
 
     private fun json(text: String, code: Int = 200) = MockResponse.Builder().code(code).addHeader("Content-Type", "application/json").setHeader("Date", java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME.format(java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC))).body(text)
 
-    private fun answer(r: RecordedRequest): MockResponse {
+    /** One at a time: several connections ask at once, and an answer that fails halfway never arrives. */
+    @Synchronized private fun answer(r: RecordedRequest): MockResponse {
         val path = r.url.encodedPath
         val body = r.body?.utf8().orEmpty()
         asked += "${r.method} $path"
