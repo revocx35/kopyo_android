@@ -54,7 +54,7 @@ fun KopyoTheme(content: @Composable () -> Unit) {
             secondaryContainer = K.surf3, onSecondaryContainer = K.ink,
         ),
         typography = Typography(
-            headlineLarge = style(32, 700, 1.15), headlineMedium = style(26, 700, 1.2), titleLarge = style(20, 600), titleMedium = style(16, 600),
+            headlineLarge = style(32, 700, 1.15), headlineMedium = style(26, 700, 1.2), headlineSmall = style(22, 600, 1.2), titleLarge = style(20, 600), titleMedium = style(16, 600),
             titleSmall = style(14, 600), bodyLarge = style(16), bodyMedium = style(15), bodySmall = style(13), labelLarge = style(15, 600),
             labelMedium = style(12, 500), labelSmall = style(11, 500),
         ),

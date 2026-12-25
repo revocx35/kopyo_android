@@ -39,6 +39,7 @@ import io.github.revocx35.kopyo.core.Title
 import io.github.revocx35.kopyo.data.DownloadWorker
 import io.github.revocx35.kopyo.player.PlayerActivity
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -49,6 +50,8 @@ fun DownloadsScreen(open: ((String) -> Unit)?) {
     val scope = rememberCoroutineScope()
     val items by graph.downloads.items.collectAsStateWithLifecycle()
     val speed by graph.downloads.speed.collectAsStateWithLifecycle()
+    var held by remember { mutableStateOf(graph.held) }
+    LaunchedEffect(Unit) { while (true) { held = graph.held; delay(2000) } }
     var gone by remember { mutableStateOf<List<Download>?>(null) }
     // what was watched elsewhere
     LaunchedEffect(Unit) {
@@ -67,8 +70,11 @@ fun DownloadsScreen(open: ((String) -> Unit)?) {
         if (items.isEmpty()) item("none") { Nothing("Nothing on this phone yet", "Open a movie or an episode and choose Download. You pick how large it may be.") }
         val going = items.filter { !it.done }
         if (going.isNotEmpty()) {
-            item("way") { Text("On the way", Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.titleLarge) }
-            items(going, key = { it.id }) { Item(it, speed, null) { gone = listOf(it) } }
+            item("way") {
+                Text("On the way", Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
+                if (held.endsWith("Wi-Fi") && going.any { it.active }) Text("You are on mobile data. You can allow that for downloads under your account.", Modifier.padding(bottom = 8.dp), color = K.mut, style = MaterialTheme.typography.bodySmall)
+            }
+            items(going, key = { it.id }) { Item(it, speed, null, held) { gone = listOf(it) } }
         }
         items.filter { it.done }.groupBy { if (it.isShow) it.key else "" }.toSortedMap().forEach { (key, list) ->
             item("g$key") {
@@ -88,7 +94,7 @@ fun DownloadsScreen(open: ((String) -> Unit)?) {
 }
 
 @Composable
-private fun Item(d: Download, speed: Double, open: ((String) -> Unit)?, remove: () -> Unit) {
+private fun Item(d: Download, speed: Double, open: ((String) -> Unit)?, held: String = "", remove: () -> Unit) {
     val graph = LocalGraph.current
     val context = LocalContext.current
     fun again() { graph.downloads.resume(d.id); DownloadWorker.enqueue(graph) }
@@ -102,7 +108,7 @@ private fun Item(d: Download, speed: Double, open: ((String) -> Unit)?, remove: 
                 style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             val left = if (d.done && d.position > 0) ", ${Say.span(d.duration - d.position)} left" else if (d.done && d.watched) ", watched" else ""
             val fast = if (d.state == DownloadState.Fetching && speed > 0) ", ${Say.speed(speed)}" else ""
-            Text(DownloadWorker.line(d) + left + fast, style = MaterialTheme.typography.bodySmall, color = if (d.state == DownloadState.Failed) K.warn else K.mut)
+            Text(if (d.active && held.isNotEmpty()) held else DownloadWorker.line(d) + left + fast, style = MaterialTheme.typography.bodySmall, color = if (d.state == DownloadState.Failed) K.warn else K.mut)
             if (d.active || d.state == DownloadState.Paused) Bar(DownloadWorker.share(d))
         }
         when {

@@ -1,0 +1,9 @@
+The Android app for Kopyo, the streaming server you run yourself. It needs a Kopyo server.
+
+- Home, movies, shows and Discover, like on the web page
+- Streaming with subtitles, sound tracks, quality choice, skip intro and a small window
+- Downloads: the original file, or a copy your server makes smaller first (1080p, 720p, 480p or 360p)
+- Downloads go on after a lost connection, play without one, and tell the server where you stopped
+- Ask for new movies and seasons
+
+No ads, no tracking, no other service in between.

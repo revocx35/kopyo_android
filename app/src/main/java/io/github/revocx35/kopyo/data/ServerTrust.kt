@@ -21,7 +21,7 @@ import javax.net.ssl.X509ExtendedTrustManager
 import javax.net.ssl.X509TrustManager
 
 /**
- * TLS trust: the system's CAs first (and user-installed ones, see network_security_config). Kopyo
+ * TLS trust: the system's CAs first (not those a user installed). Kopyo
  * serves a self-signed certificate by default, so the user can pin the server's exact certificate after checking
  * its SHA-256 fingerprint. A pin is scoped to the host it was confirmed for: one server never widens the trust of
  * another. For a pinned certificate the hostname check is skipped (a generated certificate does not name

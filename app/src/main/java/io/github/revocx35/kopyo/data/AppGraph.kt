@@ -141,5 +141,13 @@ class AppGraph(val context: Context) {
         if (me.value != null) withContext(Dispatchers.IO) { runCatching { downloads.flush(c, prefs.username) } }
     }
 
+    /** Why downloads can't go on right now, in words, or "". */
+    val held: String
+        get() = when {
+            context.getSystemService(ConnectivityManager::class.java).activeNetwork == null -> "Waiting for a connection"
+            prefs.wifiOnly && metered -> "Waiting for Wi-Fi"
+            else -> ""
+        }
+
     val metered: Boolean get() = context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
 }

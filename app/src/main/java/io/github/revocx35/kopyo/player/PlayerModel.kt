@@ -20,6 +20,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.session.MediaSession
 import io.github.revocx35.kopyo.core.ApiException
@@ -92,7 +93,9 @@ class PlayerModel(private val context: Context, private val graph: AppGraph, pri
     private var opening: Job? = null
     private val client: KopyoClient? get() = graph.client.value
 
-    val player: ExoPlayer = ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true))
+    val player: ExoPlayer = ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true).setMediaCodecSelector { mime, secure, tunneling ->
+        MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling).let { all -> if (softly) all.sortedBy { !it.softwareOnly } else all }
+    })
         .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(40_000, 60_000, 1_000, 2_000).setBackBuffer(30_000, true).build())
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
         .setHandleAudioBecomingNoisy(true)
@@ -102,6 +105,8 @@ class PlayerModel(private val context: Context, private val graph: AppGraph, pri
     private val session = MediaSession.Builder(context, object : ForwardingPlayer(player) {
         override fun getCurrentPosition() = (now() * 1000).toLong()
         override fun getContentPosition() = currentPosition
+        override fun getBufferedPosition() = (offset * 1000).toLong() + super.getBufferedPosition()
+        override fun getContentBufferedPosition() = bufferedPosition
         override fun getDuration() = (this@PlayerModel.duration * 1000).toLong()
         override fun getContentDuration() = duration
         override fun isCurrentMediaItemLive() = false
@@ -128,7 +133,7 @@ class PlayerModel(private val context: Context, private val graph: AppGraph, pri
             }
             override fun onVideoSizeChanged(v: VideoSize) { if (v.height > 0) ratio = v.width * v.pixelWidthHeightRatio / v.height }
             override fun onTracksChanged(t: Tracks) { if (local != null) localAudio(t) }
-            override fun onPlayerError(e: PlaybackException) = broke()
+            override fun onPlayerError(e: PlaybackException) = broke(e.errorCode in 4000..4999)
         })
         scope.launch { while (isActive) { tick(); delay(200) } }
         scope.launch { while (isActive) { delay(12_000); beat() } }
@@ -296,12 +301,18 @@ class PlayerModel(private val context: Context, private val graph: AppGraph, pri
     // -- trouble -----------------------------------------------------------------------------------------------------
     private fun fail(why: String) { loading = false; error = why; player.stop() }
 
-    private fun broke() {
+    private fun broke(decoder: Boolean = false) {
+        if (decoder && !softly) {
+            softly = true
+            val at = now()
+            if (local == null) scope.launch { begin(at) } else { target = at; player.seekTo((at * 1000).toLong()); player.prepare() }
+            return
+        }
         if (local != null) return fail("This phone can't play this file. Remove it and download a smaller size, which always works.")
         if (System.currentTimeMillis() - lastBreak > 60_000) tries = 0
         lastBreak = System.currentTimeMillis()
         val at = now()
-        if (tries++ < 3) scope.launch { delay(300L * tries); begin(at) } else fail("The stream stopped. The connection may be weak, or the server is busy.")
+        if (tries++ < 3) scope.launch { delay(300L * tries); begin(at) } else fail(if (decoder) "This phone can't show this video. Try a lower quality." else "The stream stopped. The connection may be weak, or the server is busy.")
     }
 
     fun again() {
@@ -420,5 +431,10 @@ class PlayerModel(private val context: Context, private val graph: AppGraph, pri
         mediaId = 0
         session.release()
         player.release()
+    }
+
+    private companion object {
+        /** The chip that decodes video gave up once: Android's own decoders first until the app is started anew. Slower, but they work. */
+        var softly = false
     }
 }

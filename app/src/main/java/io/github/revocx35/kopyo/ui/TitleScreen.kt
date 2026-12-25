@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -44,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -113,8 +115,10 @@ fun TitleScreen(key: String, back: () -> Unit, open: (String) -> Unit, room: (Co
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 28.dp)) {
                 item("top") {
                     Box(Modifier.fillMaxWidth().heightIn(min = 340.dp)) {
-                        AsyncImage(graph.client.value?.art(t.imdb, "backdrop"), null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
-                        Box(Modifier.matchParentSize().background(FADE))
+                        Box(Modifier.matchParentSize().melt()) {
+                            AsyncImage(graph.client.value?.art(t.imdb, "backdrop"), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                            Box(Modifier.fillMaxSize().background(FADE))
+                        }
                         Column(Modifier.align(Alignment.BottomStart).padding(18.dp).padding(top = 150.dp), Arrangement.spacedBy(10.dp)) {
                             Logo(t)
                             Text(facts(t), color = K.mut, style = MaterialTheme.typography.bodySmall)
@@ -187,7 +191,7 @@ private fun Keep(d: Download?, start: () -> Unit) {
         d == null || d.state == DownloadState.Failed -> Pill("Download", start, Modifier.testTag("download"), Ico.phone)
         d.done -> Pill("On this phone", {}, icon = Ico.check, tint = K.ok)
         d.state == DownloadState.Paused -> Pill("Resume download", { graph.downloads.resume(d.id); DownloadWorker.enqueue(graph) }, icon = Ico.phone)
-        else -> Pill(if (d.state == DownloadState.Converting) "Converting ${(d.part * 100).toInt()}%" else if (d.state == DownloadState.Fetching) "Downloading ${(DownloadWorker.share(d) * 100).toInt()}%" else "Waiting",
+        else -> Pill(if (d.state == DownloadState.Converting) "Converting ${(d.part * 100).toInt()}%" else if (d.state == DownloadState.Fetching) "Downloading ${(DownloadWorker.share(d) * 100).toInt()}%" else graph.held.ifEmpty { "Waiting" },
             { graph.downloads.pause(d.id) }, icon = Ico.pause, progress = DownloadWorker.share(d))
     }
 }
@@ -256,7 +260,7 @@ private fun Seasons(t: Title, close: () -> Unit, go: (List<Int>) -> Unit) {
         dismissButton = { Pill("Cancel", close, quiet = true) }, title = { Text("Which seasons?") }, text = {
             LazyColumn {
                 items(want.entries.toList(), key = { it.key }) { (n, e) ->
-                    Row(Modifier.fillMaxWidth().clickable { on = if (n in on) on - n else on + n }, verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().toggleable(n in on, role = Role.Checkbox) { on = if (it) on + n else on - n }, verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(n in on, null, Modifier.padding(12.dp), colors = CheckboxDefaults.colors(checkedColor = Color.White, checkmarkColor = Color.Black))
                         Text(if (n == 0) "Specials" else "Season $n", Modifier.weight(1f))
                         val have = e.count { it.here }

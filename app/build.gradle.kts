@@ -69,6 +69,9 @@ android {
         }
     }
 
+    // Media3's "unstable" parts are chosen on purpose, for the whole module (see optIn below); the version is pinned.
+    lint { disable += "UnsafeOptInUsageError" }
+
     // No Google-signed "dependency metadata" block in the APK: F-Droid rejects it.
     dependenciesInfo {
         includeInApk = false

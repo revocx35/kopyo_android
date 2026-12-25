@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -170,7 +171,7 @@ private fun Head(text: String) = Text(text, Modifier.padding(start = 10.dp, top 
 
 @Composable
 private fun Option(text: String, note: String, on: Boolean, pick: () -> Unit) =
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (on) K.surf2 else Color.Transparent).clickable(role = Role.RadioButton, onClick = pick).heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 8.dp),
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (on) K.surf2 else Color.Transparent).selectable(on, role = Role.RadioButton, onClick = pick).heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 8.dp),
         Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
         Box(Modifier.size(20.dp)) { if (on) Icon(Ico.check, "Chosen", Modifier.size(20.dp)) }
         Column { Text(text); if (note.isNotEmpty()) Text(note, color = K.mut, style = MaterialTheme.typography.bodySmall) }

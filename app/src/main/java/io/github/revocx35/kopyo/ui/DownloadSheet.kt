@@ -6,7 +6,6 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +16,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -53,7 +54,7 @@ import io.github.revocx35.kopyo.data.DownloadWorker
 
 @Composable
 fun Toggle(text: String, note: String, on: Boolean, change: (Boolean) -> Unit, modifier: Modifier = Modifier) =
-    Row(modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role = Role.Switch) { change(!on) }.padding(vertical = 6.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).toggleable(on, role = Role.Switch, onValueChange = change).padding(vertical = 6.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(text)
             if (note.isNotEmpty()) Text(note, color = K.mut, style = MaterialTheme.typography.bodySmall)
@@ -114,7 +115,7 @@ private fun Options(o: OfflineOptions, scale: Double, several: Boolean, go: (Qua
 
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         @Composable fun line(h: Int, name: String, size: Long, note: String, bad: Boolean = false) =
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (height == h) K.surf2 else Color.Transparent).clickable(role = Role.RadioButton) { height = h }
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (height == h) K.surf2 else Color.Transparent).selectable(height == h, role = Role.RadioButton) { height = h }
                 .testTag("q$h").padding(horizontal = 12.dp, vertical = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                 RadioButton(height == h, null, colors = RadioButtonDefaults.colors(selectedColor = Color.White))
                 Column(Modifier.weight(1f)) { Text(name, style = MaterialTheme.typography.titleMedium); if (note.isNotEmpty()) Text(note, color = if (bad) K.warn else K.mut, style = MaterialTheme.typography.bodySmall) }

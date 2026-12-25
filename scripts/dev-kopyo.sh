@@ -31,9 +31,9 @@ up() {
   down
   if (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; then echo "port $PORT is taken; choose another with KOPYO_PORT" >&2; exit 1; fi
   mkdir -p "$DATA"
-  video "$MEDIA/movies/Big Buck Bunny (2008)/Big Buck Bunny (2008).mkv" 180 1920x1080 9M
-  video "$MEDIA/movies/Sintel (2010)/Sintel (2010).mkv" 60 1280x720 5M
-  video "$MEDIA/movies/Tears of Steel (2012)/Tears of Steel (2012).mkv" 60 1280x720 5M
+  video "$MEDIA/movies/Big Buck Bunny (2008) [tt1254207]/Big Buck Bunny (2008).mkv" 180 1920x1080 9M
+  video "$MEDIA/movies/Sintel (2010) [tt1727587]/Sintel (2010).mkv" 60 1280x720 5M
+  video "$MEDIA/movies/Tears of Steel (2012) [tt2285752]/Tears of Steel (2012).mkv" 60 1280x720 5M
   for e in 1 2 3; do video "$MEDIA/tv/Pioneer One/Season 01/Pioneer One S01E0$e.mkv" 60 1280x720 5M; done
   find "$MEDIA" -name '*.mkv' -exec touch -d '1 hour ago' {} +
   (cd "$SRC" && KOPYO_DATA_DIR="$DATA" KOPYO_MEDIA_ROOTS="$MEDIA" KOPYO_HTTPS_PORT="$PORT" KOPYO_INTERNAL_PORT=$((PORT + 1)) KOPYO_BIND=127.0.0.1 KOPYO_TLS_NAMES=10.0.2.2 \
@@ -43,7 +43,7 @@ up() {
   CSRF="$(api /api/session | python3 -c 'import json,sys; print(json.load(sys.stdin)["csrf"])')"
   api /api/admin/libraries -X PUT --json "{\"libraries\":[{\"kind\":\"movies\",\"path\":\"$MEDIA/movies\"},{\"kind\":\"shows\",\"path\":\"$MEDIA/tv\"}]}" >/dev/null
   api /api/admin/library/scan -X POST >/dev/null 2>&1 || true
-  for _ in $(seq 60); do [ "$(api /api/library | python3 -c 'import json,sys; print(sum(1 for t in json.load(sys.stdin)["titles"] if t.get("imdb")))')" -ge 4 ] && break; sleep 1; done
+  for _ in $(seq 30); do [ "$(api /api/library | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["titles"]))')" -ge 4 ] && break; sleep 1; done
   echo "export KOPYO_IT_URL=https://127.0.0.1:$PORT KOPYO_IT_USER=$USER_NAME KOPYO_IT_PASSWORD='$PASSWORD' KOPYO_IT_CA='$DATA/ca-only.pem'"
 }
 

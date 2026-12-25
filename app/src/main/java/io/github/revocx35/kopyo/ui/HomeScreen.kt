@@ -34,7 +34,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,6 +60,12 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 
 /** A round picture-in-text gradient from the picture into the page. */
+/** The lower edge melts into whatever colour the page has. */
+fun Modifier.melt() = graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
+    drawContent()
+    drawRect(Brush.verticalGradient(0.72f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
+}
+
 val FADE = Brush.verticalGradient(0f to Color(0x55000000), 0.3f to Color.Transparent, 0.62f to Color(0x66000000), 1f to Color(0xD9000000))
 
 @Composable
@@ -141,8 +151,10 @@ private fun Featured(list: List<Title>, way: List<Wish>, open: (String) -> Unit,
     HorizontalPager(pager, key = { list[it].key }) { i ->
         val t = list[i]
         Box(Modifier.fillMaxWidth().aspectRatio(0.82f).clickable { open(t.key) }) {
-            AsyncImage(graph.client.value?.art(t.imdb, "backdrop"), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            Box(Modifier.fillMaxSize().background(FADE))
+            Box(Modifier.fillMaxSize().melt()) {
+                AsyncImage(graph.client.value?.art(t.imdb, "backdrop"), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                Box(Modifier.fillMaxSize().background(FADE))
+            }
             Column(Modifier.align(Alignment.BottomStart).padding(18.dp), Arrangement.spacedBy(10.dp)) {
                 Logo(t)
                 Text(facts(t), color = K.mut, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)

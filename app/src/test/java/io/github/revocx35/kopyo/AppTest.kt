@@ -1,0 +1,146 @@
+package io.github.revocx35.kopyo
+
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ApplicationProvider
+import androidx.work.Configuration
+import androidx.work.testing.WorkManagerTestInitHelper
+import io.github.revocx35.kopyo.core.ApiException
+import io.github.revocx35.kopyo.core.Quality
+import io.github.revocx35.kopyo.core.Title
+import io.github.revocx35.kopyo.core.Next
+import io.github.revocx35.kopyo.data.AppGraph
+import io.github.revocx35.kopyo.data.ServerTrust
+import io.github.revocx35.kopyo.ui.Root
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
+import okhttp3.tls.HandshakeCertificates
+import okhttp3.tls.HeldCertificate
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/** The app's own parts against a small server with a certificate it made itself, like Kopyo's. */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(RobolectricTestRunner::class)
+class AppTest {
+    @get:Rule val ui = createComposeRule()
+    private val cert = HeldCertificate.Builder().commonName("Kopyo").build()          // does not name the address
+    private val asked = java.util.concurrent.CopyOnWriteArrayList<String>()
+    private lateinit var web: MockWebServer
+    private val app: KopyoApp = ApplicationProvider.getApplicationContext()
+    private lateinit var graph: AppGraph
+
+    private fun server(c: HeldCertificate) = MockWebServer().apply {
+        useHttps(HandshakeCertificates.Builder().heldCertificate(c).build().sslSocketFactory())
+        dispatcher = object : Dispatcher() { override fun dispatch(request: RecordedRequest) = answer(request) }
+        start()
+    }
+
+    @Before fun up() {
+        WorkManagerTestInitHelper.initializeTestWorkManager(app, Configuration.Builder().build())
+        web = server(cert)
+        graph = AppGraph(app)
+    }
+    @After fun down() = web.close()
+
+    private fun answer(r: RecordedRequest): MockResponse {
+        val path = r.url.encodedPath
+        asked += "${r.method} $path"
+        fun json(t: String, code: Int = 200) = MockResponse.Builder().code(code).addHeader("Content-Type", "application/json").body(t)
+        val signedIn = r.headers["Cookie"] == "__Host-kopyo=abc"
+        return when {
+            path == "/api/login" -> if ("right" in r.body?.utf8().orEmpty())
+                json("""{"ok":true}""").addHeader("Set-Cookie", "__Host-kopyo=abc; Path=/; Secure; HttpOnly; SameSite=strict").build()
+                else json("""{"detail":"Wrong username or password."}""", 401).build()
+            path == "/api/session" -> json(if (signedIn) """{"logged_in":true,"csrf":"t","user":{"id":1,"username":"alex","role":"member"}}""" else """{"logged_in":false}""").build()
+            !signedIn -> json("""{"detail":"Sign in first."}""", 401).build()
+            path == "/api/home" -> json("""{"continue":[],"rows":[],"featured":[]}""").build()
+            path == "/api/logout" -> json("""{"ok":true}""").build()
+            else -> json("""{"detail":"Not Found"}""", 404).build()
+        }
+    }
+
+    private fun see(text: String) = ui.waitUntilAtLeastOneExists(hasText(text, substring = true), 15_000)
+
+    @Test fun `signs in after showing the certificate, and signs out`() {
+        ui.setContent { Root(graph, MutableStateFlow(false)) }
+        ui.onNodeWithTag("server").performTextInput(web.hostName + ":" + web.port)
+        ui.onNodeWithTag("go").performClick()
+        see("Is this your Kopyo?")
+        see(ServerTrust.sha256(cert.certificate))
+        assertTrue("nothing may be sent before the certificate is trusted", asked.isEmpty())
+        ui.onNodeWithTag("trust").performClick()
+        see("Welcome back")
+        ui.onNodeWithTag("user").performTextInput("alex")
+        ui.onNodeWithTag("password").performTextInput("wrong")
+        ui.onNodeWithTag("go").performClick()
+        see("Wrong username or password.")
+        ui.onNodeWithTag("password").performTextInput("right")
+        ui.onNodeWithTag("go").performClick()
+        ui.waitUntil(15_000) { graph.me.value != null }
+        assertEquals("alex", graph.me.value?.username)
+
+        graph.prefs.wifiOnly = true
+        graph.downloads.add(Title(key = "tt1", title = "A Film", kind = "movie", next = Next(media_id = 7)), emptyList(), Quality(480, "h264", ""), "alex")
+        assertEquals(1, graph.downloads.items.value.size)
+        ui.onNodeWithContentDescription("Your account").performClick()
+        ui.waitUntilAtLeastOneExists(hasTestTag("signout"), 15_000)
+        ui.onNodeWithTag("signout").performClick()
+        see("1 download on this phone will be removed too.")
+        ui.onNodeWithTag("really").performClick()
+        see("Where is your Kopyo?")
+        assertTrue("POST /api/logout" in asked)
+        assertTrue(graph.downloads.items.value.isEmpty())
+        assertEquals("", graph.prefs.username)
+    }
+
+    @Test fun `a trusted certificate counts for that server and that certificate only`() {
+        fun code(): Int = runBlocking { try { graph.client.value!!.session(); 200 } catch (e: ApiException) { e.code } }
+        graph.connect(web.url("/"))
+        assertEquals(ApiException.CERTIFICATE, code())
+        graph.trust.pin(graph.trust.lastRejected!!.first())
+        graph.http.connectionPool.evictAll()
+        assertEquals(200, code())
+        // somebody else answers at the same host
+        web.close()
+        web = server(HeldCertificate.Builder().commonName("Kopyo").build())
+        graph.connect(web.url("/"))
+        assertEquals(1, graph.trust.pinned().size)
+        assertEquals(ApiException.CERTIFICATE, code())
+        // another host does not inherit the trust
+        graph.trust.serverHost = "elsewhere.example"
+        assertTrue(graph.trust.pinned().isEmpty())
+    }
+
+    @Test fun `a lost session leads to the sign-in and never keeps the cookie of it`() {
+        graph.connect(web.url("/"))
+        runBlocking { runCatching { graph.client.value!!.session() } }
+        graph.trust.pin(graph.trust.lastRejected!!.first())
+        graph.http.connectionPool.evictAll()
+        runBlocking {
+            graph.client.value!!.login("alex", "right")
+            assertTrue(graph.refresh())
+            graph.signOut()
+            assertNull(graph.me.value)
+            try { graph.client.value!!.home(); fail("still signed in") } catch (e: ApiException) { assertEquals(401, e.code) }
+        }
+    }
+}
