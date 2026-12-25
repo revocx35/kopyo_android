@@ -1,5 +1,12 @@
 package io.github.revocx35.kopyo.ui
 
+import androidx.compose.ui.unit.min
+import androidx.compose.ui.unit.max
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -59,7 +66,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 
-/** A round picture-in-text gradient from the picture into the page. */
 /** The lower edge melts into whatever colour the page has. */
 fun Modifier.melt() = graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
     drawContent()
@@ -142,33 +148,40 @@ private fun Rows(home: Home, way: List<Wish>, open: (String) -> Unit, tab: (Stri
 
 @Composable
 private fun Featured(list: List<Title>, way: List<Wish>, open: (String) -> Unit, room: (Color) -> Unit) {
-    val graph = LocalGraph.current
-    val context = LocalContext.current
     val pager = rememberPagerState { list.size }
     val now = list[pager.settledPage.coerceIn(list.indices)]
     val tone = tone(client()?.art(now.imdb, "backdrop"))
     LaunchedEffect(tone) { room(tone) }
-    HorizontalPager(pager, key = { list[it].key }) { i ->
-        val t = list[i]
-        Box(Modifier.fillMaxWidth().aspectRatio(0.82f).clickable { open(t.key) }) {
-            Box(Modifier.fillMaxSize().melt()) {
-                AsyncImage(client()?.art(t.imdb, "backdrop"), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                Box(Modifier.fillMaxSize().background(FADE))
-            }
-            Column(Modifier.align(Alignment.BottomStart).padding(18.dp), Arrangement.spacedBy(10.dp)) {
-                Logo(t)
-                Text(facts(t), color = K.mut, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(t.overview, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    val n = t.next
-                    val w = way.firstOrNull { it.key == t.key && it.open }
-                    if (n != null && n.media_id != 0) Pill(playText(t), { PlayerActivity.open(context, n.media_id) }, icon = Ico.play, primary = true)
-                    else if (w != null) Pill(badge(RequestBadge(w.state, w.progress)), { open(t.key) }, progress = w.progress.toFloat())
-                    Pill(if (t.isShow) "Episodes" else "Details", { open(t.key) })
-                }
-                if (list.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    list.indices.forEach { Box(Modifier.size(if (it == pager.currentPage) 18.dp else 6.dp, 6.dp).clip(CircleShape).background(if (it == pager.currentPage) Color.White else K.surf3)) }
-                }
+    // as tall as the picture likes, but the first row below it stays in sight on wide and square screens
+    val tall = LocalWindowInfo.current.containerDpSize.height * 0.72f
+    BoxWithConstraints {
+        val height = min(maxWidth / 0.82f, max(tall, 330.dp))
+        HorizontalPager(pager, Modifier.testTag("featured"), key = { list[it].key }) { i -> Banner(list[i], way, Modifier.height(height), dots = list.size > 1, open) }
+        // not part of the pages: the dots stay where they are while the pictures move
+        if (list.size > 1) Row(Modifier.align(Alignment.BottomStart).padding(18.dp).testTag("dots"), Arrangement.spacedBy(6.dp)) {
+            list.indices.forEach { Box(Modifier.size(if (it == pager.currentPage) 18.dp else 6.dp, 6.dp).clip(CircleShape).background(if (it == pager.currentPage) Color.White else K.surf3)) }
+        }
+    }
+}
+
+@Composable
+private fun Banner(t: Title, way: List<Wish>, modifier: Modifier, dots: Boolean, open: (String) -> Unit) {
+    val context = LocalContext.current
+    Box(modifier.fillMaxWidth().clickable { open(t.key) }) {
+        Box(Modifier.fillMaxSize().melt()) {
+            AsyncImage(client()?.art(t.imdb, "backdrop"), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            Box(Modifier.fillMaxSize().background(FADE))
+        }
+        Column(Modifier.align(Alignment.BottomStart).padding(18.dp).padding(bottom = if (dots) 16.dp else 0.dp).widthIn(max = 520.dp), Arrangement.spacedBy(10.dp)) {
+            Logo(t)
+            Text(facts(t), color = K.mut, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(t.overview, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                val n = t.next
+                val w = way.firstOrNull { it.key == t.key && it.open }
+                if (n != null && n.media_id != 0) Pill(playText(t), { PlayerActivity.open(context, n.media_id) }, icon = Ico.play, primary = true)
+                else if (w != null) Pill(badge(RequestBadge(w.state, w.progress)), { open(t.key) }, progress = w.progress.toFloat())
+                Pill(if (t.isShow) "Episodes" else "Details", { open(t.key) })
             }
         }
     }

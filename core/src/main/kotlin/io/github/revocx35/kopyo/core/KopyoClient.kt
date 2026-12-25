@@ -29,6 +29,7 @@ import okhttp3.Response
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLException
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -246,6 +247,7 @@ suspend fun Call.await(): Response = suspendCancellableCoroutine { c ->
     c.invokeOnCancellation { cancel() }
     enqueue(object : Callback {
         override fun onFailure(call: Call, e: IOException) { if (!c.isCancelled) c.resumeWithException(e) }
-        override fun onResponse(call: Call, response: Response) = c.resume(response) { _, r, _ -> r.close() }
+        // Too late, nobody waits any more. That is noticed on the main thread, where Android forbids closing a connection.
+        override fun onResponse(call: Call, response: Response) = c.resume(response) { _, r, _ -> Dispatchers.IO.dispatch(EmptyCoroutineContext) { r.close() } }
     })
 }

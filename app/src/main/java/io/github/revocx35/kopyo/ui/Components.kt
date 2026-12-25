@@ -228,10 +228,12 @@ fun Shelf(name: String, onAll: (() -> Unit)? = null, content: @Composable () -> 
 }
 
 @Composable
-fun Posters(titles: List<Title>, open: (Title) -> Unit, mark: Boolean = false) =
+fun Posters(titles: List<Title>, open: (Title) -> Unit, mark: Boolean = false) {
+    val width = if (wide()) 140.dp else 116.dp
     LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        items(titles.distinctBy { it.key }, key = { it.key }) { t -> Poster(t, { open(t) }, Modifier.width(116.dp), mark = mark) }
+        items(titles.distinctBy { it.key }, key = { it.key }) { t -> Poster(t, { open(t) }, Modifier.width(width), mark = mark) }
     }
+}
 
 fun facts(t: Title): String {
     val seasons = t.episodes.map { it.season }.filter { it > 0 }.distinct().size

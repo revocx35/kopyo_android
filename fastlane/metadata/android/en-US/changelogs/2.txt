@@ -1,0 +1,4 @@
+- The dots under the large banner on Home stay in place while you swipe.
+- Made for folding phones: opened, the tabs move to the side, a title and its episodes share the two halves, and lists use the whole width.
+- Half open on a table, the player shows the picture on the upper half and the controls on the lower one.
+- Fixed: the app could close by itself when a screen was left while it was loading.

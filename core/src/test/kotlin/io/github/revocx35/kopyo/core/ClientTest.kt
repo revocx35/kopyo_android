@@ -1,6 +1,22 @@
 package io.github.revocx35.kopyo.core
 
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.asResponseBody
+import okio.Buffer
+import okio.ForwardingSource
+import okio.buffer
+import org.junit.Assert.assertNotEquals
+import java.lang.reflect.Proxy
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import org.junit.After
@@ -10,6 +26,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ClientTest {
     private val kopyo = FakeKopyo()
     @After fun close() = kopyo.close()
@@ -24,6 +41,20 @@ class ClientTest {
         assertEquals(SessionJar.origin(kopyo.url) + " abc", kopyo.store.cookie)
         assertTrue("the clock of the server is read from its answers", kotlin.math.abs(c.ahead!!) < 5)
         assertEquals("alex", c.session().user?.username)
+    }
+
+    /** Android ends the app when its main thread closes a connection. */
+    @Test fun `an answer nobody waits for any more is closed on another thread`() = runTest {
+        val closedOn = CompletableFuture<Thread>()
+        val body = object : ForwardingSource(Buffer()) { override fun close() { closedOn.complete(Thread.currentThread()) } }.buffer().asResponseBody(null, -1)
+        lateinit var answer: Callback
+        val call = Proxy.newProxyInstance(Call::class.java.classLoader, arrayOf(Call::class.java)) { _, m, args -> if (m.name == "enqueue") answer = args[0] as Callback; null } as Call
+        val job = launch { call.await() }
+        runCurrent()
+        answer.onResponse(call, Response.Builder().request(Request.Builder().url("https://kopyo.example/").build()).protocol(Protocol.HTTP_1_1).code(200).message("").body(body).build())
+        job.cancel()                                  // the screen is left while the answer is on its way to it
+        runCurrent()
+        assertNotEquals(Thread.currentThread(), closedOn.get(5, TimeUnit.SECONDS))
     }
 
     @Test fun `the cookie goes to Kopyo only`() {

@@ -1,5 +1,18 @@
 package io.github.revocx35.kopyo.ui
 
+import io.github.revocx35.kopyo.core.Download
+import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -108,41 +121,48 @@ private fun Main(graph: AppGraph, wantDownloads: MutableStateFlow<Boolean>) {
     }
 
     val open: (String) -> Unit = { nav.navigate("title/$it") }
-    Column(Modifier.fillMaxSize().background(room)) {
-        Box(Modifier.weight(1f)) {
-            NavHost(nav, "home", Modifier.fillMaxSize()) {
-                composable("home") { HomeScreen(open, { nav.tab(it) }) { deep = it } }
-                composable("movies") { deep = K.deep; WallScreen("movie", open) }
-                composable("shows") { deep = K.deep; WallScreen("show", open) }
-                composable("discover") { deep = K.deep; DiscoverScreen(open) }
-                composable("downloads") { deep = K.deep; Column(Modifier.statusBarsPadding()) { DownloadsScreen(open) } }
-                composable("title/{key}") { TitleScreen(it.arguments?.getString("key").orEmpty(), { nav.popBackStack() }, open) { deep = it } }
-                composable("account") { deep = K.deep; AccountScreen { nav.popBackStack() } }
-            }
-            if (route == "home") Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 18.dp, end = 10.dp, top = 4.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                Text("kopyo", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                val name = graph.me.collectAsStateWithLifecycle().value?.username.orEmpty()
-                Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { nav.navigate("account") }.semantics { contentDescription = "Your account" }, Alignment.Center) {
-                    Text(name.take(1).uppercase(), Modifier.clip(CircleShape).background(K.surf3).padding(horizontal = 13.dp, vertical = 7.dp), style = MaterialTheme.typography.titleMedium)
+    val side = wide()
+    // Tabs come and go beside the pages, which keep their place when the phone is opened or closed.
+    Row(Modifier.fillMaxSize().background(room).windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal))) {
+        if (side) Column(Modifier.width(84.dp).fillMaxHeight().background(Color(0x40000000)).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).testTag("side"),
+            Arrangement.spacedBy(6.dp, Alignment.CenterVertically)) { TABS.forEach { TabButton(it, route == it.route, items, Modifier.fillMaxWidth()) { nav.tab(it.route) } } }
+        Column(Modifier.weight(1f).then(if (side) Modifier.navigationBarsPadding() else Modifier)) {
+            Box(Modifier.weight(1f)) {
+                NavHost(nav, "home", Modifier.fillMaxSize()) {
+                    composable("home") { HomeScreen(open, { nav.tab(it) }) { deep = it } }
+                    composable("movies") { deep = K.deep; WallScreen("movie", open) }
+                    composable("shows") { deep = K.deep; WallScreen("show", open) }
+                    composable("discover") { deep = K.deep; DiscoverScreen(open) }
+                    composable("downloads") { deep = K.deep; Column(Modifier.statusBarsPadding()) { DownloadsScreen(open) } }
+                    composable("title/{key}") { TitleScreen(it.arguments?.getString("key").orEmpty(), { nav.popBackStack() }, open) { deep = it } }
+                    composable("account") { deep = K.deep; AccountScreen { nav.popBackStack() } }
                 }
-            }
-        }
-        trouble?.let { Trouble(graph, it) { scope.launch { graph.refresh() } } }
-        Row(Modifier.fillMaxWidth().background(Color(0x66000000)).navigationBarsPadding().padding(vertical = 6.dp)) {
-            TABS.forEach { t ->
-                val on = route == t.route
-                Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Tab) { nav.tab(t.route) }.semantics { selected = on }.padding(vertical = 6.dp),
-                    Arrangement.spacedBy(3.dp), Alignment.CenterHorizontally) {
-                    val n = if (t.route == "downloads") items.count { it.active } else 0
-                    BadgedBox({ if (n > 0) Badge(containerColor = Color.White, contentColor = Color.Black) { Text("$n") } }) {
-                        Icon(t.icon, null, Modifier.size(23.dp), tint = if (on) K.ink else K.mut)
+                if (route == "home") Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 18.dp, end = 10.dp, top = 4.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                    Text("kopyo", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    val name = graph.me.collectAsStateWithLifecycle().value?.username.orEmpty()
+                    Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { nav.navigate("account") }.semantics { contentDescription = "Your account" }, Alignment.Center) {
+                        Text(name.take(1).uppercase(), Modifier.clip(CircleShape).background(K.surf3).padding(horizontal = 13.dp, vertical = 7.dp), style = MaterialTheme.typography.titleMedium)
                     }
-                    Text(t.name, style = MaterialTheme.typography.labelSmall, color = if (on) K.ink else K.mut, maxLines = 1)
                 }
+            }
+            trouble?.let { Trouble(graph, it) { scope.launch { graph.refresh() } } }
+            if (!side) Row(Modifier.fillMaxWidth().background(Color(0x66000000)).navigationBarsPadding().padding(vertical = 6.dp)) {
+                TABS.forEach { TabButton(it, route == it.route, items, Modifier.weight(1f)) { nav.tab(it.route) } }
             }
         }
     }
 }
+
+@Composable
+private fun TabButton(t: Tab, on: Boolean, items: List<Download>, modifier: Modifier, go: () -> Unit) =
+    Column(modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Tab, onClick = go).semantics { selected = on }.padding(vertical = 6.dp),
+        Arrangement.spacedBy(3.dp), Alignment.CenterHorizontally) {
+        val n = if (t.route == "downloads") items.count { it.active } else 0
+        BadgedBox({ if (n > 0) Badge(containerColor = Color.White, contentColor = Color.Black) { Text("$n") } }) {
+            Icon(t.icon, null, Modifier.size(23.dp), tint = if (on) K.ink else K.mut)
+        }
+        Text(t.name, style = MaterialTheme.typography.labelSmall, color = if (on) K.ink else K.mut, maxLines = 1)
+    }
 
 /** One line above the tabs when the server can't be used: why, and what helps. */
 @Composable

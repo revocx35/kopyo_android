@@ -47,7 +47,8 @@ def step(t):
 
 def shot(name):
     with open(os.path.join(OUT, name + ".png"), "wb") as f:
-        subprocess.run([ADB, "exec-out", "screencap", "-p"], stdout=f, check=True)
+        png = subprocess.run([ADB, "exec-out", "screencap", "-p"], capture_output=True, check=True).stdout
+        f.write(png[png.index(b"\x89PNG"):])              # with two screens a warning comes first
 
 
 def alive():
@@ -87,6 +88,12 @@ def find(pattern, timeout=20):
             shot("FAILED")
             raise AssertionError(f"not on screen: {pattern}\nthere is: {[label(x) for x in all_nodes if label(x) != '|']}")
         time.sleep(0.5)
+
+
+def size():
+    """The screen as it is held now."""
+    a, b, c, d = map(int, re.findall(r"\d+", nodes()[0].get("bounds")))
+    return c - a, d - b
 
 
 def middle(n):
@@ -203,7 +210,7 @@ def sign_in(apk):
     find("Where is your Kopyo\\?", timeout=40)
     fill(0, APP_URL)
     tap("Continue")
-    end = time.time() + 20
+    end = time.time() + 60
     while look("Is this your Kopyo\\?") is None and time.time() < end:
         if (n := look("Allow")) is not None:
             shell("input", "tap", *map(str, middle(n)))
@@ -340,5 +347,6 @@ def offline(api, film):
     step("signed out, download gone. All good.")
 
 
-files = [a for a in sys.argv[1:] if not a.startswith("-")]
-main(files[0] if files else os.path.join(ROOT, "app/build/outputs/apk/release/app-release.apk"))
+if __name__ == "__main__":
+    files = [a for a in sys.argv[1:] if not a.startswith("-")]
+    main(files[0] if files else os.path.join(ROOT, "app/build/outputs/apk/release/app-release.apk"))

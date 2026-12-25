@@ -1,5 +1,9 @@
 package io.github.revocx35.kopyo.ui
 
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,8 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -58,8 +60,8 @@ fun DownloadsScreen(open: ((String) -> Unit)?) {
         val c = graph.client.value ?: return@LaunchedEffect
         if (open != null) withContext(Dispatchers.IO) { runCatching { items.filter { it.done }.map { it.key }.distinct().take(30).forEach { graph.downloads.learn(c, it, graph.downloads.owner) } } }
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp, 8.dp, 18.dp, 28.dp)) {
-        item("head") {
+    LazyVerticalGrid(GridCells.Adaptive(330.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp, 8.dp, 18.dp, 28.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+        item("head", { GridItemSpan(maxLineSpan) }) {
             Column(Modifier.padding(bottom = 10.dp), Arrangement.spacedBy(6.dp)) {
                 Text("Downloads", style = MaterialTheme.typography.headlineLarge)
                 Text("${if (items.isEmpty()) "Nothing" else Say.size(maxOf(0, graph.downloads.used))} used, ${Say.size(graph.free())} free", color = K.mut)
@@ -72,17 +74,17 @@ fun DownloadsScreen(open: ((String) -> Unit)?) {
                 if (seen.isNotEmpty()) Pill("Remove ${seen.size} watched", { gone = seen }, icon = Ico.bin)
             }
         }
-        if (items.isEmpty()) item("none") { Nothing("Nothing on this phone yet", "Open a movie or an episode and choose Download. You pick how large it may be.") }
+        if (items.isEmpty()) item("none", { GridItemSpan(maxLineSpan) }) { Nothing("Nothing on this phone yet", "Open a movie or an episode and choose Download. You pick how large it may be.") }
         val going = items.filter { !it.done }
         if (going.isNotEmpty()) {
-            item("way") {
+            item("way", { GridItemSpan(maxLineSpan) }) {
                 Text("On the way", Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
                 if (held.endsWith("Wi-Fi") && going.any { it.active }) Text("You are on mobile data. You can allow that for downloads under your account.", Modifier.padding(bottom = 8.dp), color = K.mut, style = MaterialTheme.typography.bodySmall)
             }
             items(going, key = { it.id }) { Item(it, speed, null, held) { gone = listOf(it) } }
         }
         items.filter { it.done }.groupBy { if (it.isShow) it.key else "" }.toSortedMap().forEach { (key, list) ->
-            item("g$key") {
+            item("g$key", { GridItemSpan(maxLineSpan) }) {
                 Row(Modifier.fillMaxWidth().clickable(key.isNotEmpty() && open != null) { open?.invoke(key) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(if (key.isEmpty()) "Movies" else list.first().title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (key.isNotEmpty() && open != null) Icon(Ico.right, null, Modifier.size(18.dp), tint = K.mut)

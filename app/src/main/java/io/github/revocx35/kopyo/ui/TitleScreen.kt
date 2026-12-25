@@ -1,5 +1,7 @@
 package io.github.revocx35.kopyo.ui
 
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -101,6 +103,7 @@ fun TitleScreen(key: String, back: () -> Unit, open: (String) -> Unit, room: (Co
     var asking by remember { mutableStateOf(false) }                           // which seasons to add to the library
     var season by rememberSaveable { mutableStateOf<Int?>(null) }
 
+    val list = rememberLazyListState()
     Box(Modifier.fillMaxSize()) {
         Show(page) { (t, wish) ->
             val tone = tone(client()?.art(t.imdb, "backdrop"))
@@ -112,7 +115,7 @@ fun TitleScreen(key: String, back: () -> Unit, open: (String) -> Unit, room: (Co
             val eps = remember(t, cur) { t.episodes.filter { it.season == cur } }
             val missing = t.isShow && t.imdb.isNotEmpty() && t.episodes.any { !it.here && it.aired.isNotEmpty() && it.aired <= today() }
 
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 28.dp)) {
+            val top: LazyListScope.() -> Unit = {
                 item("top") {
                     Box(Modifier.fillMaxWidth().heightIn(min = 340.dp)) {
                         Box(Modifier.matchParentSize().melt()) {
@@ -143,6 +146,8 @@ fun TitleScreen(key: String, back: () -> Unit, open: (String) -> Unit, room: (Co
                         if (t.overview.isNotEmpty()) Text(t.overview)
                     }
                 }
+            }
+            val rest: LazyListScope.() -> Unit = {
                 if (t.isShow && seasons.isNotEmpty()) item("seasons") {
                     Column(Modifier.padding(top = 10.dp), Arrangement.spacedBy(6.dp)) {
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp), Arrangement.spacedBy(8.dp)) {
@@ -176,6 +181,10 @@ fun TitleScreen(key: String, back: () -> Unit, open: (String) -> Unit, room: (Co
                     if (more.size > 3) Shelf("More like this") { Posters(more, { open(it.key) }) }
                 }
             }
+            // opened like a book: the title on one page, episodes and the rest on the other
+            if (roomForTwo() && (t.episodes.isNotEmpty() || t.cast.isNotEmpty() || t.director.isNotEmpty())) TwoPanes({ LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 28.dp), content = top) },
+                { LazyColumn(Modifier.fillMaxSize().statusBarsPadding().testTag("second"), list, PaddingValues(top = 8.dp, bottom = 28.dp), content = rest) })
+            else LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(bottom = 28.dp)) { top(); rest() }
             saving?.let { list -> DownloadSheet(t, list) { saving = null } }
             if (asking) Seasons(t, { asking = false }) { asking = false; add(it) }
         }

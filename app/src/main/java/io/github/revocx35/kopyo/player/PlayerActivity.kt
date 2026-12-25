@@ -1,5 +1,7 @@
 package io.github.revocx35.kopyo.player
 
+import io.github.revocx35.kopyo.ui.fold
+import android.content.pm.ActivityInfo
 import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.Intent
@@ -27,10 +29,12 @@ import io.github.revocx35.kopyo.ui.KopyoTheme
 class PlayerActivity : ComponentActivity() {
     private lateinit var model: PlayerModel
     private var small by mutableStateOf(false)
+    private var halfOpen = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        turn()
         WindowCompat.getInsetsController(window, window.decorView).apply {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             hide(WindowInsetsCompat.Type.systemBars())
@@ -45,7 +49,9 @@ class PlayerActivity : ComponentActivity() {
                     if (model.playing && model.error == null) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 }
                 LaunchedEffect(model.ratio, model.playing) { if (Build.VERSION.SDK_INT >= 31) setPictureInPictureParams(shape()) }
-                PlayerScreen(model, small, { finish() }, { shrink() })
+                val bend = fold()
+                LaunchedEffect(bend?.halfOpen) { halfOpen = bend?.halfOpen == true; turn() }
+                PlayerScreen(model, small, bend, { finish() }, { shrink() })
             }
         }
     }
@@ -53,6 +59,19 @@ class PlayerActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         model.open(intent.getIntExtra(MEDIA, 0))
+    }
+
+    /** On its side on a phone. An opened folding phone is held as one likes, and one that stands half open on a table decides by how it stands. */
+    private fun turn() {
+        if (isInPictureInPictureMode) return
+        val want = if (resources.configuration.smallestScreenWidthDp >= 600) ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            else if (halfOpen) ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        if (requestedOrientation != want) requestedOrientation = want
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        turn()
     }
 
     private fun shape(): PictureInPictureParams = PictureInPictureParams.Builder()

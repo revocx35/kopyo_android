@@ -77,7 +77,7 @@ fun <T> Choice(options: List<Pair<T, String>>, value: T, on: Boolean = false, pi
     }
 }
 
-private val CELLS = GridCells.Adaptive(104.dp)
+@Composable private fun cells() = GridCells.Adaptive(if (wide()) 128.dp else 104.dp)
 private fun plain(s: String) = Normalizer.normalize(s, Normalizer.Form.NFKD).replace(Regex("\\p{M}"), "").lowercase()
 
 @Composable
@@ -99,7 +99,7 @@ fun WallScreen(kind: String, open: (String) -> Unit) {
                 }
             }
         }
-        LazyVerticalGrid(CELLS, Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(18.dp, 8.dp, 18.dp, 28.dp),
+        LazyVerticalGrid(cells(), Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(18.dp, 8.dp, 18.dp, 28.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item("head", { GridItemSpan(maxLineSpan) }) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -152,7 +152,7 @@ fun DiscoverScreen(open: (String) -> Unit) {
             next = if (q.isEmpty()) d.next else null
         } catch (e: ApiException) { error = e.message; graph.heard(e) }
     }
-    LazyVerticalGrid(CELLS, Modifier.fillMaxSize().statusBarsPadding(), grid, PaddingValues(18.dp, 8.dp, 18.dp, 28.dp),
+    LazyVerticalGrid(cells(), Modifier.fillMaxSize().statusBarsPadding(), grid, PaddingValues(18.dp, 8.dp, 18.dp, 28.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item("head", { GridItemSpan(maxLineSpan) }) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -1,5 +1,7 @@
 package io.github.revocx35.kopyo.ui
 
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.widthIn
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -47,7 +49,7 @@ fun AccountScreen(back: () -> Unit) {
     var leaving by remember { mutableStateOf(false) }
     val stream = listOf(0 to "Best") + HEIGHTS.map { it to "Up to ${it}p" }
 
-    Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(18.dp, 4.dp, 18.dp, 28.dp), Arrangement.spacedBy(14.dp)) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).wrapContentWidth().widthIn(max = 640.dp).padding(18.dp, 4.dp, 18.dp, 28.dp), Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) { Round(Ico.back, "Back", back); Text("Your account", style = MaterialTheme.typography.headlineMedium) }
         Panel {
             Text(me?.username.orEmpty(), style = MaterialTheme.typography.titleLarge)

@@ -1,5 +1,16 @@
 package io.github.revocx35.kopyo.player
 
+import io.github.revocx35.kopyo.ui.Fold
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.WindowInsets
 import android.view.SurfaceView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -66,80 +77,74 @@ import io.github.revocx35.kopyo.ui.Round
 import kotlinx.coroutines.delay
 
 @Composable
-fun PlayerScreen(m: PlayerModel, small: Boolean, leave: () -> Unit, shrink: () -> Unit) {
-    var awake by remember { mutableStateOf(true) }
+fun PlayerScreen(m: PlayerModel, small: Boolean, bend: Fold?, leave: () -> Unit, shrink: () -> Unit) {
+    val table = bend?.takeIf { it.table && !small }?.bounds             // half open on a table: picture above, controls below
+    var lit by remember { mutableStateOf(true) }
+    val awake = lit || table != null
     var touched by remember { mutableStateOf(0) }
     var menu by remember { mutableStateOf("") }
     var fill by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf<Float?>(null) }
     var flash by remember { mutableStateOf(0) }
-    LaunchedEffect(touched, awake, m.playing, menu, dragging != null) { if (awake && m.playing && menu.isEmpty() && dragging == null) { delay(3200); awake = false } }
+    LaunchedEffect(touched, lit, m.playing, menu, dragging != null) { if (lit && m.playing && menu.isEmpty() && dragging == null) { delay(3200); lit = false } }
     LaunchedEffect(flash) { if (flash != 0) { delay(600); flash = 0 } }
     LaunchedEffect(m.note) { if (m.note.isNotEmpty()) { delay(2500); m.note = "" } }
     BackHandler(menu.isNotEmpty()) { menu = "" }
-    val touch = { touched++; awake = true }
+    val touch = { touched++; lit = true }
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).clipToBounds(), Alignment.Center) {
-        val wider = m.ratio > maxWidth / maxHeight
-        val byWidth = wider != fill
-        val w = if (byWidth) maxWidth else maxHeight * m.ratio
-        val h = if (byWidth) maxWidth / m.ratio else maxHeight
-        AndroidView({ SurfaceView(it).also { v -> m.player.setVideoSurfaceView(v) } }, Modifier.requiredSize(w, h))
-
-        // Subtitles lie on the picture, above the controls when those are there.
-        if (m.cue.isNotEmpty()) Text(m.cue, Modifier.align(Alignment.BottomCenter).padding(horizontal = 40.dp).padding(bottom = if (small) 6.dp else if (awake) 104.dp else 28.dp)
-            .background(Color(0x99000000), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 3.dp).testTag("cue"),
-            style = TextStyle(fontSize = (if (small) 9 else (21 * size(m)).toInt()).sp, textAlign = TextAlign.Center, lineHeight = (if (small) 11 else (27 * size(m)).toInt()).sp))
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+        val density = LocalDensity.current
+        val upper = if (table == null) Modifier.fillMaxSize() else Modifier.fillMaxWidth().height(with(density) { table.top.toDp() })
+        val lower = if (table == null) Modifier.fillMaxSize() else Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(maxHeight - with(density) { table.bottom.toDp() }).background(K.deep)
+        // a camera hole at the top is no matter for the lower half
+        val safe = if (table == null) Modifier.displayCutoutPadding() else Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+        Stage(m, small, upper, if (table != null) 12.dp else if (awake) 104.dp else 28.dp, fill, flash, { flash = it }) { if (menu.isNotEmpty()) menu = "" else if (lit) lit = false else touch() }
         if (small) return@BoxWithConstraints
 
-        Box(Modifier.fillMaxSize().testTag("video").pointerInput(Unit) {
-            detectTapGestures(onDoubleTap = {
-                if (it.x < size.width * 0.35f) { m.jump(-10); flash = -1 } else if (it.x > size.width * 0.65f) { m.jump(10); flash = 1 } else m.want(!m.playing)
-            }) { if (menu.isNotEmpty()) menu = "" else if (awake) awake = false else touch() }
-        })
-        if (flash != 0) Icon(if (flash < 0) Ico.b10 else Ico.f10, null, Modifier.align(if (flash < 0) Alignment.CenterStart else Alignment.CenterEnd).padding(horizontal = 90.dp).size(46.dp))
-        if (m.loading && m.error == null) CircularProgressIndicator(Modifier.size(52.dp), color = Color.White, strokeWidth = 3.dp)
-
-        AnimatedVisibility(awake && m.error == null, Modifier.fillMaxSize(), fadeIn(), fadeOut()) {
-            Box(Modifier.fillMaxSize()) {
-                Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().heightIn(min = 90.dp).background(SHADE_TOP))
-                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(min = 150.dp).background(SHADE_BOTTOM))
-                Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().displayCutoutPadding().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Round(Ico.back, "Back", leave)
-                    Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
-                        Text(m.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(m.below + if (m.local != null) (if (m.below.isEmpty()) "" else "  ·  ") + "On this phone" else "", color = K.mut, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+        Box(lower.testTag("controls")) {
+            AnimatedVisibility(awake && m.error == null, Modifier.fillMaxSize(), fadeIn(), fadeOut()) {
+                Box(Modifier.fillMaxSize()) {
+                    Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().heightIn(min = if (table == null) 90.dp else 0.dp).background(SHADE_TOP))
+                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(min = 150.dp).background(SHADE_BOTTOM))
+                    Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().then(safe).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Round(Ico.back, "Back", leave)
+                        Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
+                            Text(m.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(m.below + if (m.local != null) (if (m.below.isEmpty()) "" else "  ·  ") + "On this phone" else "", color = K.mut, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                        }
+                        Round(Ico.cc, "Subtitles", { menu = "subs"; touch() })
+                        if (m.audios.size > 1) Round(Ico.sound, "Sound track", { menu = "sound"; touch() })
+                        if (m.local == null) Round(Ico.gear, "Quality", { menu = "quality"; touch() })
+                        Round(Ico.fit, if (fill) "Show the whole picture" else "Fill the screen", { fill = !fill; touch() })
+                        Round(Ico.pip, "Small window", shrink)
                     }
-                    Round(Ico.cc, "Subtitles", { menu = "subs"; touch() })
-                    if (m.audios.size > 1) Round(Ico.sound, "Sound track", { menu = "sound"; touch() })
-                    if (m.local == null) Round(Ico.gear, "Quality", { menu = "quality"; touch() })
-                    Round(Ico.fit, if (fill) "Show the whole picture" else "Fill the screen", { fill = !fill; touch() })
-                    Round(Ico.pip, "Small window", shrink)
-                }
-                Row(Modifier.align(Alignment.Center), Arrangement.spacedBy(36.dp), Alignment.CenterVertically) {
-                    Round(Ico.b10, "Back 10 seconds", { m.jump(-10); touch() }, size = 34.dp)
-                    if (m.loading) Box(Modifier.size(72.dp)) else Box(Modifier.size(72.dp).clip(CircleShape).background(Color(0x55000000)).clickable(role = Role.Button) { m.want(!m.playing); touch() }
-                        .semantics { contentDescription = if (m.playing) "Pause" else "Play" }, Alignment.Center) { Icon(if (m.playing) Ico.pause else Ico.play, null, Modifier.size(38.dp)) }
-                    Round(Ico.f10, "Forward 10 seconds", { m.jump(10); touch() }, size = 34.dp)
-                }
-                Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().displayCutoutPadding().padding(horizontal = 22.dp, vertical = 10.dp)) {
-                    val shown = dragging?.toDouble() ?: m.position
-                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                        Text(Say.clock(shown), Modifier.testTag("clock"), style = MaterialTheme.typography.titleSmall)
-                        Text(Say.clock(m.duration), style = MaterialTheme.typography.titleSmall, color = K.mut)
+                    Row(Modifier.align(Alignment.Center), Arrangement.spacedBy(36.dp), Alignment.CenterVertically) {
+                        Round(Ico.b10, "Back 10 seconds", { m.jump(-10); touch() }, size = 34.dp)
+                        if (m.loading) Box(Modifier.size(72.dp)) else Box(Modifier.size(72.dp).clip(CircleShape).background(Color(0x55000000)).clickable(role = Role.Button) { m.want(!m.playing); touch() }
+                            .semantics { contentDescription = if (m.playing) "Pause" else "Play" }, Alignment.Center) { Icon(if (m.playing) Ico.pause else Ico.play, null, Modifier.size(38.dp)) }
+                        Round(Ico.f10, "Forward 10 seconds", { m.jump(10); touch() }, size = 34.dp)
                     }
-                    Box(contentAlignment = Alignment.CenterStart) {
-                        Slider(shown.toFloat().coerceIn(0f, m.duration.toFloat().coerceAtLeast(1f)), { dragging = it }, Modifier.fillMaxWidth().semantics { stateDescription = Say.clock(shown) },
-                            onValueChangeFinished = { dragging?.let { m.seek(it.toDouble()) }; dragging = null; touch() }, valueRange = 0f..m.duration.toFloat().coerceAtLeast(1f),
-                            thumb = { Box(Modifier.size(16.dp).clip(CircleShape).background(Color.White)) },
-                            track = { s -> Track(m, (s.value / s.valueRange.endInclusive)) }, colors = SliderDefaults.colors(thumbColor = Color.White))
+                    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().then(safe).padding(horizontal = 22.dp, vertical = 10.dp)) {
+                        val shown = dragging?.toDouble() ?: m.position
+                        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                            Text(Say.clock(shown), Modifier.testTag("clock"), style = MaterialTheme.typography.titleSmall)
+                            Text(Say.clock(m.duration), style = MaterialTheme.typography.titleSmall, color = K.mut)
+                        }
+                        Box(contentAlignment = Alignment.CenterStart) {
+                            Slider(shown.toFloat().coerceIn(0f, m.duration.toFloat().coerceAtLeast(1f)), { dragging = it }, Modifier.fillMaxWidth().semantics { stateDescription = Say.clock(shown) },
+                                onValueChangeFinished = { dragging?.let { m.seek(it.toDouble()) }; dragging = null; touch() }, valueRange = 0f..m.duration.toFloat().coerceAtLeast(1f),
+                                thumb = { Box(Modifier.size(16.dp).clip(CircleShape).background(Color.White)) },
+                                track = { s -> Track(m, (s.value / s.valueRange.endInclusive)) }, colors = SliderDefaults.colors(thumbColor = Color.White))
+                        }
                     }
                 }
             }
+            if (m.offer.isNotEmpty() && m.error == null) Pill(when (m.offer) { "next" -> "Next episode"; "intro" -> "Skip intro"; else -> "Skip credits" }, { m.takeOffer() },
+                Modifier.align(Alignment.BottomEnd).then(safe).padding(end = 24.dp, bottom = if (awake) 100.dp else 32.dp).testTag("skip"), icon = Ico.next, primary = true)
+            if (m.note.isNotEmpty()) Text(m.note, Modifier.align(Alignment.TopCenter).padding(top = 70.dp).background(Color(0xCC000000), CircleShape).padding(horizontal = 16.dp, vertical = 8.dp))
+            if (menu.isNotEmpty()) Column(Modifier.align(Alignment.CenterEnd).fillMaxHeight().widthIn(max = 330.dp).fillMaxWidth().background(Color(0xF21B2123)).then(safe).verticalScroll(rememberScrollState()).padding(16.dp),
+                Arrangement.spacedBy(2.dp)) { when (menu) { "subs" -> SubMenu(m); "sound" -> SoundMenu(m) { menu = "" }; else -> QualityMenu(m) { menu = "" } } }
         }
-        if (m.offer.isNotEmpty() && m.error == null) Pill(when (m.offer) { "next" -> "Next episode"; "intro" -> "Skip intro"; else -> "Skip credits" }, { m.takeOffer() },
-            Modifier.align(Alignment.BottomEnd).displayCutoutPadding().padding(end = 24.dp, bottom = if (awake) 100.dp else 32.dp).testTag("skip"), icon = Ico.next, primary = true)
-        if (m.note.isNotEmpty()) Text(m.note, Modifier.align(Alignment.TopCenter).padding(top = 70.dp).background(Color(0xCC000000), CircleShape).padding(horizontal = 16.dp, vertical = 8.dp))
         m.error?.let {
             Column(Modifier.fillMaxSize().background(Color(0xCC000000)).padding(30.dp), Arrangement.spacedBy(12.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
                 Text("This does not play", style = MaterialTheme.typography.titleLarge)
@@ -147,8 +152,32 @@ fun PlayerScreen(m: PlayerModel, small: Boolean, leave: () -> Unit, shrink: () -
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Pill("Try again", { m.again() }, primary = true); Pill("Go back", leave) }
             }
         }
-        if (menu.isNotEmpty()) Column(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(330.dp).background(Color(0xF21B2123)).displayCutoutPadding().verticalScroll(rememberScrollState()).padding(16.dp),
-            Arrangement.spacedBy(2.dp)) { when (menu) { "subs" -> SubMenu(m); "sound" -> SoundMenu(m) { menu = "" }; else -> QualityMenu(m) { menu = "" } } }
+    }
+}
+
+/** The picture with its subtitles, and the taps on it. */
+@Composable
+private fun Stage(m: PlayerModel, small: Boolean, modifier: Modifier, below: Dp, fill: Boolean, flash: Int, jumped: (Int) -> Unit, tap: () -> Unit) {
+    val tapped by rememberUpdatedState(tap)
+    BoxWithConstraints(modifier.clipToBounds(), Alignment.Center) {
+        val wider = m.ratio > maxWidth / maxHeight
+        val byWidth = wider != fill
+        val w = if (byWidth) maxWidth else maxHeight * m.ratio
+        val h = if (byWidth) maxWidth / m.ratio else maxHeight
+        AndroidView({ SurfaceView(it).also { v -> m.player.setVideoSurfaceView(v) } }, Modifier.requiredSize(w, h))
+
+        // Subtitles lie on the picture, above the controls when those are there.
+        if (m.cue.isNotEmpty()) Text(m.cue, Modifier.align(Alignment.BottomCenter).padding(horizontal = 40.dp).padding(bottom = if (small) 6.dp else below)
+            .background(Color(0x99000000), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 3.dp).testTag("cue"),
+            style = TextStyle(fontSize = (if (small) 9 else (21 * size(m)).toInt()).sp, textAlign = TextAlign.Center, lineHeight = (if (small) 11 else (27 * size(m)).toInt()).sp))
+        if (small) return@BoxWithConstraints
+        Box(Modifier.fillMaxSize().testTag("video").pointerInput(Unit) {
+            detectTapGestures(onDoubleTap = {
+                if (it.x < size.width * 0.35f) { m.jump(-10); jumped(-1) } else if (it.x > size.width * 0.65f) { m.jump(10); jumped(1) } else m.want(!m.playing)
+            }) { tapped() }
+        })
+        if (flash != 0) Icon(if (flash < 0) Ico.b10 else Ico.f10, null, Modifier.align(if (flash < 0) Alignment.CenterStart else Alignment.CenterEnd).padding(horizontal = 90.dp).size(46.dp))
+        if (m.loading && m.error == null) CircularProgressIndicator(Modifier.size(52.dp), color = Color.White, strokeWidth = 3.dp)
     }
 }
 
