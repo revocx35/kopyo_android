@@ -37,6 +37,7 @@ class PlayerActivity : ComponentActivity() {
         }
         if (Build.VERSION.SDK_INT >= 28) window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }
         model = PlayerModel(this, (application as KopyoApp).graph, lifecycleScope) { finish() }
+        (application as KopyoApp).graph.stopPlayer = stop
         model.open(intent.getIntExtra(MEDIA, 0))
         setContent {
             KopyoTheme {
@@ -79,10 +80,14 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        model.want(false)
+        model.hidden()
     }
 
+    /** Signed out, also while this is only a small window. */
+    private val stop: () -> Unit = { model.halt(); finish() }
+
     override fun onDestroy() {
+        (application as KopyoApp).graph.run { if (stopPlayer === stop) stopPlayer = null }
         model.release()
         super.onDestroy()
     }

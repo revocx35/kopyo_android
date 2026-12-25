@@ -23,7 +23,9 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import java.io.File
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 
 /** Everything the app shares. One server, one account. */
 class AppGraph(val context: Context) {
@@ -59,7 +61,10 @@ class AppGraph(val context: Context) {
         .build()
 
     private val videos = File(context.filesDir, "offline")
-    val downloads = Downloads(videos, { free() })
+    val downloads = Downloads(videos, { free() }, disk = Executors.newSingleThreadExecutor())
+
+    /** Closes the player, wherever it is. Set while there is one. */
+    var stopPlayer: (() -> Unit)? = null
     fun free(): Long = runCatching { StatFs(context.filesDir.path).availableBytes }.getOrDefault(0L)
 
     val client = MutableStateFlow<KopyoClient?>(null)
@@ -69,6 +74,7 @@ class AppGraph(val context: Context) {
     val trouble = MutableStateFlow<ApiException?>(null)
 
     fun start() {
+        downloads.owner = prefs.owner
         val url = prefs.server.toHttpUrlOrNull() ?: return
         connect(url)
         if (session.cookie != null && prefs.username.isNotEmpty()) {
@@ -83,7 +89,7 @@ class AppGraph(val context: Context) {
         jar.server = url
         trust.serverHost = url.host
         return KopyoClient(url, http).also {
-            it.onLost = { scope.launch { if (me.value != null) { me.value = null; trouble.value = null } } }
+            it.onLost = { scope.launch { if (client.value === it && me.value != null) { me.value = null; trouble.value = null } } }
             client.value = it
         }
     }
@@ -93,14 +99,25 @@ class AppGraph(val context: Context) {
         val c = client.value ?: return false
         return try {
             val s = c.session()
+            if (client.value !== c) return false                // another server was chosen meanwhile
             trouble.value = null
+            c.ahead?.let { if (abs(it - prefs.ahead) > 2) prefs.ahead = it }
             val u = s.user
             if (s.logged_in && u != null) {
                 if (prefs.server != c.server.toString()) prefs.server = c.server.toString()
                 prefs.username = u.username
                 prefs.role = u.role
+                val owner = "${s.server.ifEmpty { SessionJar.origin(c.server) }}/${u.id}"
+                if (owner != downloads.owner) {
+                    // somebody else: nothing of the last account may go on under this name
+                    stopPlayer?.invoke()
+                    DownloadWorker.cancel(context)
+                    downloads.idle()
+                    prefs.owner = owner
+                    downloads.owner = owner
+                }
                 me.value = u
-                if (downloads.hasWork) DownloadWorker.enqueue(this)
+                if (downloads.hasWork && !downloads.busy) DownloadWorker.enqueue(this)
                 scope.launch { flush() }
                 true
             } else { me.value = null; false }
@@ -117,28 +134,33 @@ class AppGraph(val context: Context) {
 
     suspend fun signOut() {
         val c = client.value
+        stopPlayer?.invoke()                                    // tells its place, so before anything else
         DownloadWorker.cancel(context)
         runCatching { flush() }
         runCatching { c?.logout() }
-        withContext(Dispatchers.IO) { authentik.signOut(); downloads.clear() }
+        downloads.idle()
+        withContext(Dispatchers.IO) { authentik.signOut(); downloads.clear(downloads.owner) }
         session.cookie = null
         prefs.forgetAccount()
+        downloads.owner = ""
         SingletonImageLoader.get(context).run { memoryCache?.clear(); withContext(Dispatchers.IO) { diskCache?.clear() } }
         me.value = null
     }
 
     // -- where people are --------------------------------------------------------------------------------------------
-    fun saw(mediaId: Int, position: Double) {
+    /** [owner]: who was watching, which need not be who is signed in by now. */
+    fun saw(mediaId: Int, position: Double, owner: String) {
         val at = System.currentTimeMillis() / 1000.0 + prefs.ahead
+        if (owner != downloads.owner) return
+        downloads.saw(mediaId, position, at, owner)
         scope.launch {
-            withContext(Dispatchers.IO) { downloads.saw(mediaId, position, at, prefs.username) }
             flush()
         }
     }
 
     suspend fun flush() {
         val c = client.value ?: return
-        if (me.value != null) withContext(Dispatchers.IO) { runCatching { downloads.flush(c, prefs.username) } }
+        if (me.value != null) withContext(Dispatchers.IO) { runCatching { downloads.flush(c, downloads.owner) } }
     }
 
     /** Why downloads can't go on right now, in words, or "". */

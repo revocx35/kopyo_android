@@ -18,6 +18,8 @@ val KopyoJson = Json {
 @Serializable data class Session(
     val setup_needed: Boolean = false, val logged_in: Boolean = false, val totp_needed: Boolean = false,
     val csrf: String = "", val user: User? = null, val version: String = "",
+    /** The server itself, whatever address it is reached at. */
+    val server: String = "",
 )
 
 @Serializable data class LoginAnswer(val ok: Boolean = false, val totp_needed: Boolean = false)

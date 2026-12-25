@@ -51,6 +51,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.revocx35.kopyo.BuildConfig
 import io.github.revocx35.kopyo.core.ApiException
 import io.github.revocx35.kopyo.core.ServerAddress
@@ -147,7 +148,7 @@ fun SignIn(watchHere: () -> Unit) {
                 }
                 "account" -> {
                     Text("Welcome back", style = MaterialTheme.typography.titleLarge)
-                    Text("Sign in to ${ServerAddress.show(graph.client.value!!.server)}", color = K.mut)
+                    Text("Sign in to ${ServerAddress.show(client()!!.server)}", color = K.mut)
                     Field("Username", name, { name = it }, "user", content = ContentType.Username)
                     Field("Password", password, { password = it }, "password", KeyboardType.Password, secret = true, action = ImeAction.Go, content = ContentType.Password) { account() }
                 }
@@ -163,7 +164,8 @@ fun SignIn(watchHere: () -> Unit) {
                     Modifier.testTag("go"), primary = true, enabled = !busy)
                 if (stage != "server") Pill("Another server", { stage = "server"; error = "" }, quiet = true)
             }
-            if (graph.downloads.items.value.any { it.done }) Pill("Watch what is on this phone", watchHere, icon = Ico.phone)
+            val kept by graph.downloads.items.collectAsStateWithLifecycle()
+            if (kept.any { it.done }) Pill("Watch what is on this phone", watchHere, icon = Ico.phone)
         }
     }
     door?.let { e -> Door(server, e, { door = null }) { door = null; next() } }

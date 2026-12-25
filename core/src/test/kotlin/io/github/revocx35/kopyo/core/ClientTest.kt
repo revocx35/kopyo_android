@@ -21,21 +21,25 @@ class ClientTest {
         try { c.login("alex", "wrong"); fail() } catch (e: ApiException) { assertEquals("Wrong username or password.", e.message) }
         assertNull(kopyo.store.cookie)
         c.login("alex", "right")
-        assertEquals("abc", kopyo.store.cookie)
+        assertEquals(SessionJar.origin(kopyo.url) + " abc", kopyo.store.cookie)
+        assertTrue("the clock of the server is read from its answers", kotlin.math.abs(c.ahead!!) < 5)
         assertEquals("alex", c.session().user?.username)
     }
 
     @Test fun `the cookie goes to Kopyo only`() {
-        kopyo.store.cookie = "abc"
+        kopyo.store.cookie = "https://kopyo.example:443 abc"
         val jar = SessionJar(kopyo.store).apply { server = "https://kopyo.example/".toHttpUrl() }
         assertEquals(1, jar.loadForRequest("https://kopyo.example/api".toHttpUrl()).size)
         listOf("https://kopyo.example:8460/", "http://kopyo.example/", "https://evil.example/", "https://a.kopyo.example/").forEach {
             assertTrue(it, jar.loadForRequest(it.toHttpUrl()).isEmpty())
         }
+        // signing in to another server while the old session is still kept
+        jar.server = "https://other.example/".toHttpUrl()
+        assertTrue(jar.loadForRequest("https://other.example/api/session".toHttpUrl()).isEmpty())
     }
 
     @Test fun `a new CSRF token is picked up, a lost session is told`() = runBlocking {
-        kopyo.store.cookie = "abc"
+        kopyo.signedIn()
         val c = kopyo.client()
         c.progress(1, 20.0, 1.0)
         kopyo.csrf = "token-2"

@@ -103,7 +103,7 @@ fun TitleScreen(key: String, back: () -> Unit, open: (String) -> Unit, room: (Co
 
     Box(Modifier.fillMaxSize()) {
         Show(page) { (t, wish) ->
-            val tone = tone(graph.client.value?.art(t.imdb, "backdrop"))
+            val tone = tone(client()?.art(t.imdb, "backdrop"))
             LaunchedEffect(tone) { room(tone) }
             val run: (suspend (io.github.revocx35.kopyo.core.KopyoClient) -> Unit) -> Unit = { f -> scope.launch { if (attempt(say) { f(graph.client.value!!) }) page.again() } }
             fun add(seasons: List<Int>?) = run { val w = it.wish(t.key, seasons); say(if (w.direct) "ADM is looking for ${t.title}" else "${t.title} sent to ${w.manager}") }
@@ -116,7 +116,7 @@ fun TitleScreen(key: String, back: () -> Unit, open: (String) -> Unit, room: (Co
                 item("top") {
                     Box(Modifier.fillMaxWidth().heightIn(min = 340.dp)) {
                         Box(Modifier.matchParentSize().melt()) {
-                            AsyncImage(graph.client.value?.art(t.imdb, "backdrop"), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                            AsyncImage(client()?.art(t.imdb, "backdrop"), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                             Box(Modifier.fillMaxSize().background(FADE))
                         }
                         Column(Modifier.align(Alignment.BottomStart).padding(18.dp).padding(top = 150.dp), Arrangement.spacedBy(10.dp)) {
@@ -198,7 +198,7 @@ private fun Keep(d: Download?, start: () -> Unit) {
 
 @Composable
 private fun EpisodeRow(t: Title, e: Episode, d: Download?, play: () -> Unit, save: () -> Unit, mark: () -> Unit) {
-    val c = LocalGraph.current.client.value
+    val c = client()
     var more by remember { mutableStateOf(false) }
     val later = e.aired.isEmpty() || e.aired > today()
     Column(Modifier.fillMaxWidth().alpha(if (e.here) 1f else 0.55f).clickable { more = !more }.padding(horizontal = 18.dp, vertical = 8.dp)) {

@@ -177,6 +177,8 @@ class Authentik(
         if (!force && t.expiresAtMs - clock() > 60_000) return t
         synchronized(lock) {
             val now = current ?: throw AuthentikRequiredException(null)
+            // Signed in to another server meanwhile: that token is none of this one's business.
+            if (now.site != t.site) throw AuthentikRequiredException(null)
             // Another thread refreshed while we waited.
             if (now.accessToken != t.accessToken) return now
             val json = try {
@@ -233,7 +235,7 @@ class Authentik(
         try {
             chain.proceed(withToken(req, fresh(t, force = false)))
         } catch (e: AuthentikRequiredException) {
-            val now = tokens() ?: throw e
+            val now = tokens()?.takeIf { it.site == req.url.akOrigin() } ?: throw e
             chain.proceed(withToken(req, fresh(now, force = true)))
         } catch (e: IOException) {
             throw e

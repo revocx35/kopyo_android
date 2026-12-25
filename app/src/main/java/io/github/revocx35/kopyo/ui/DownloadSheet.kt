@@ -88,7 +88,7 @@ fun DownloadSheet(t: Title, episodes: List<Episode>, close: () -> Unit) {
                     val scale = if (episodes.size > 1 && o.duration > 0) episodes.sumOf { it.duration } / o.duration else 1.0
                     Options(o, scale, episodes.size > 1) { q ->
                         graph.prefs.quality = q
-                        graph.downloads.add(t, episodes, q, graph.prefs.username)
+                        graph.downloads.add(t, episodes, q, graph.downloads.owner)
                         DownloadWorker.enqueue(graph)
                         say(if (graph.prefs.wifiOnly && graph.metered) "It starts when you are on Wi-Fi" else "See how far it is under Downloads")
                         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)

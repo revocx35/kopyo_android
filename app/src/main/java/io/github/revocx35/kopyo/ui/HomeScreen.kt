@@ -115,7 +115,7 @@ private fun Rows(home: Home, way: List<Wish>, open: (String) -> Unit, tab: (Stri
                 LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(way.distinctBy { it.id }, key = { it.id }) { w ->
                         val t = known[w.key] ?: Title(key = w.key, imdb = w.key, kind = w.kind, title = w.title, year = w.year)
-                        Wide(t, listOfNotNull(graph.client.value?.art(t.imdb, "backdrop")), if (w.failed) null else w.progress.toFloat(),
+                        Wide(t, listOfNotNull(client()?.art(t.imdb, "backdrop")), if (w.failed) null else w.progress.toFloat(),
                             if (w.state == "downloading") "${(w.progress * 100).toInt()}%" + (if (w.eta > 0 && w.eta < 864_000) ", ${Say.span(w.eta)} left" else "") else Say.state(w.state),
                             false, { open(w.key) }, { open(w.key) }, if (w.failed) K.warn else K.mut)
                     }
@@ -146,13 +146,13 @@ private fun Featured(list: List<Title>, way: List<Wish>, open: (String) -> Unit,
     val context = LocalContext.current
     val pager = rememberPagerState { list.size }
     val now = list[pager.settledPage.coerceIn(list.indices)]
-    val tone = tone(graph.client.value?.art(now.imdb, "backdrop"))
+    val tone = tone(client()?.art(now.imdb, "backdrop"))
     LaunchedEffect(tone) { room(tone) }
     HorizontalPager(pager, key = { list[it].key }) { i ->
         val t = list[i]
         Box(Modifier.fillMaxWidth().aspectRatio(0.82f).clickable { open(t.key) }) {
             Box(Modifier.fillMaxSize().melt()) {
-                AsyncImage(graph.client.value?.art(t.imdb, "backdrop"), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                AsyncImage(client()?.art(t.imdb, "backdrop"), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 Box(Modifier.fillMaxSize().background(FADE))
             }
             Column(Modifier.align(Alignment.BottomStart).padding(18.dp), Arrangement.spacedBy(10.dp)) {
@@ -182,7 +182,7 @@ fun playText(t: Title): String {
 
 @Composable
 private fun Going(list: List<Title>, open: (String) -> Unit) {
-    val c = LocalGraph.current.client.value
+    val c = client()
     val context = LocalContext.current
     LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         items(list, key = { it.key }) { t ->

@@ -45,7 +45,7 @@ class ApiException(val code: Int, message: String, cause: Throwable? = null) : I
     val passing get() = code == UNREACHABLE || code == 429 || code >= 500
 }
 
-/** Keeps the session cookie; the app encrypts it. */
+/** Keeps the session cookie with the address it belongs to ("address value"); the app encrypts it. */
 interface CookieStore {
     var cookie: String?
 }
@@ -57,17 +57,19 @@ class SessionJar(private val store: CookieStore) : CookieJar {
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
         if (server?.let { ServerAddress.same(it, url) } != true) return
         val c = cookies.lastOrNull { it.name == NAME } ?: return
-        store.cookie = c.value.takeIf { it.isNotEmpty() && c.expiresAt > System.currentTimeMillis() }
+        store.cookie = c.value.takeIf { it.isNotEmpty() && c.expiresAt > System.currentTimeMillis() }?.let { "${origin(url)} $it" }
     }
 
     override fun loadForRequest(url: HttpUrl): List<Cookie> {
-        val value = store.cookie
-        if (value == null || server?.let { ServerAddress.same(it, url) } != true) return emptyList()
+        val (home, value) = store.cookie?.split(' ', limit = 2)?.takeIf { it.size == 2 } ?: return emptyList()
+        // the session of another server is still there while people sign in to a new one
+        if (home != origin(url) || server?.let { ServerAddress.same(it, url) } != true) return emptyList()
         return listOf(Cookie.Builder().name(NAME).value(value).hostOnlyDomain(url.host).path("/").secure().httpOnly().build())
     }
 
     companion object {
         const val NAME = "__Host-kopyo"
+        fun origin(url: HttpUrl) = "${url.scheme}://${url.host}:${url.port}"
     }
 }
 
@@ -77,6 +79,10 @@ class KopyoClient(val server: HttpUrl, val http: OkHttpClient) {
 
     /** Told when the server does not know this session any more. */
     @Volatile var onLost: (() -> Unit)? = null
+
+    /** The server's clock minus this phone's in seconds, as its answers tell (they know whole seconds only). */
+    @Volatile var ahead: Double? = null
+        private set
 
     /** Extracting subtitles from a film can take the server minutes. */
     private val patient = http.newBuilder().readTimeout(5, TimeUnit.MINUTES).build()
@@ -202,6 +208,7 @@ class KopyoClient(val server: HttpUrl, val http: OkHttpClient) {
     /** A successful answer, or an [ApiException]. */
     private suspend fun raw(request: Request, client: OkHttpClient): Response {
         val r = try { client.newCall(request).await() } catch (e: IOException) { throw translate(e) }
+        if (r.networkResponse != null && r.cacheResponse == null) r.headers.getDate("Date")?.let { ahead = it.time / 1000.0 + 0.5 - System.currentTimeMillis() / 1000.0 }
         if (r.isSuccessful) return r
         val detail = withContext(Dispatchers.IO) {
             r.use { runCatching { it.peekBody(8192).string() }.getOrDefault("") }

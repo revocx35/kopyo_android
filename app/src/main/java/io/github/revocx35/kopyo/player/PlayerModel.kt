@@ -29,6 +29,7 @@ import io.github.revocx35.kopyo.core.Cue
 import io.github.revocx35.kopyo.core.Download
 import io.github.revocx35.kopyo.core.Extras
 import io.github.revocx35.kopyo.core.KopyoClient
+import io.github.revocx35.kopyo.core.Next
 import io.github.revocx35.kopyo.core.Say
 import io.github.revocx35.kopyo.core.Stream
 import io.github.revocx35.kopyo.core.Subtitle
@@ -80,6 +81,9 @@ class PlayerModel(private val context: Context, private val graph: AppGraph, pri
     var subtitleSize: Float get() = graph.prefs.subtitleSize; set(v) { graph.prefs.subtitleSize = v }
 
     private var mediaId = 0
+    private val who = graph.downloads.owner                         // a place counts for the one who began to watch
+    private var away = false                                        // not on screen, not even as a small window
+    private var retry: Job? = null
     private var offset = 0.0
     private var target: Double? = null
     private var wave = 0
@@ -168,15 +172,24 @@ class PlayerModel(private val context: Context, private val graph: AppGraph, pri
         describe(x.copy(title = d.title), d.name, d.year)
         subtitles = withContext(Dispatchers.IO) { graph.downloads.subtitles(d) }
         // where it was left on another device, when that can be found out quickly
-        client?.takeIf { graph.me.value != null }?.let { c -> withTimeoutOrNull(2000) { withContext(Dispatchers.IO) { runCatching { graph.downloads.learn(c, d.key, graph.prefs.username) } } } }
+        client?.takeIf { graph.me.value != null }?.let { c -> withTimeoutOrNull(2000) { withContext(Dispatchers.IO) { runCatching { graph.downloads.learn(c, d.key, who) } } } }
         val start = graph.downloads.find(d.id)?.position ?: 0.0
-        next = graph.downloads.items.value.filter { it.done && it.key == d.key && it.isShow && (it.season > d.season || it.season == d.season && it.episode > d.episode) }
-            .minWithOrNull(compareBy({ it.season }, { it.episode }))?.mediaId ?: if (graph.trouble.value == null && graph.me.value != null) x.next?.media_id ?: 0 else 0
+        next = after(d, x.next)
         if (d.want.audio.isNotEmpty()) player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setPreferredAudioLanguage(d.want.audio).build()
         player.setMediaItem(item(graph.downloads.video(d).toUri().toString()), (start * 1000).toLong())
         player.playWhenReady = playing
         player.prepare()
         firstSubtitle(x.languages, d.want.audio)
+    }
+
+    /** The episode that really follows: from this phone, else from the server. Never one further on. */
+    private fun after(d: Download, told: Next?): Int {
+        if (!d.isShow) return 0
+        fun here(season: Int, episode: Int) = graph.downloads.items.value.firstOrNull { it.done && it.key == d.key && it.season == season && it.episode == episode }?.mediaId
+        if (told != null && told.media_id != 0)
+            return graph.downloads.ready(told.media_id)?.mediaId ?: if (graph.trouble.value == null && graph.me.value != null) told.media_id else 0
+        // it was the last one when it was downloaded
+        return here(d.season, d.episode + 1) ?: here(d.season + 1, 1) ?: 0
     }
 
     private suspend fun fromServer() {
@@ -237,10 +250,12 @@ class PlayerModel(private val context: Context, private val graph: AppGraph, pri
         if (local != null) { target = at; player.seekTo((at * 1000).toLong()); if (playing) player.play(); return }
         val s = stream
         val inside = at - offset
-        val near = s != null && (s.direct || inside * 1000 <= player.bufferedPosition - 500 && inside * 1000 >= player.currentPosition - 25_000 && inside >= 0)
+        val waiting = retry?.isActive == true
+        retry?.cancel()
+        val near = !waiting && s != null && (s.direct || inside * 1000 <= player.bufferedPosition - 500 && inside * 1000 >= player.currentPosition - 25_000 && inside >= 0)
         if (!change && near && target == null) { target = at; player.seekTo((inside * 1000).toLong()); if (playing) player.play(); return }
         val c = client ?: return
-        if (s == null) { scope.launch { begin(at) }; return }
+        if (s == null || waiting) { scope.launch { begin(at) }; return }
         val mine = ++wave
         target = at
         loading = true
@@ -276,7 +291,8 @@ class PlayerModel(private val context: Context, private val graph: AppGraph, pri
 
     fun want(on: Boolean) {
         playing = on
-        if (on && over) seek(0.0) else if (on) player.play() else { player.pause(); save() }
+        if (on && over) seek(0.0) else if (on && local == null && stream == null && !loading && error == null) scope.launch { begin(position) }
+        else if (on) player.play() else { player.pause(); save() }
     }
 
     fun quality(height: Int) {
@@ -305,14 +321,22 @@ class PlayerModel(private val context: Context, private val graph: AppGraph, pri
         if (decoder && !softly) {
             softly = true
             val at = now()
-            if (local == null) scope.launch { begin(at) } else { target = at; player.seekTo((at * 1000).toLong()); player.prepare() }
+            if (local == null) later(0, at) else { target = at; player.seekTo((at * 1000).toLong()); player.prepare() }
             return
         }
         if (local != null) return fail("This phone can't play this file. Remove it and download a smaller size, which always works.")
         if (System.currentTimeMillis() - lastBreak > 60_000) tries = 0
         lastBreak = System.currentTimeMillis()
         val at = now()
-        if (tries++ < 3) scope.launch { delay(300L * tries); begin(at) } else fail(if (decoder) "This phone can't show this video. Try a lower quality." else "The stream stopped. The connection may be weak, or the server is busy.")
+        if (tries++ < 3) later(300L * tries, at) else fail(if (decoder) "This phone can't show this video. Try a lower quality." else "The stream stopped. The connection may be weak, or the server is busy.")
+    }
+
+    /** Another stream from there, unless the viewer went somewhere else meanwhile. */
+    private fun later(wait: Long, at: Double) {
+        val mine = wave
+        val id = mediaId
+        retry?.cancel()
+        retry = scope.launch { delay(wait); if (mine == wave && id == mediaId) begin(at) }
     }
 
     fun again() {
@@ -329,7 +353,7 @@ class PlayerModel(private val context: Context, private val graph: AppGraph, pri
         over = true
         val end = max(duration, now())
         saved = end
-        graph.saw(mediaId, end)
+        graph.saw(mediaId, end, who)
         if (next != 0) open(next) else leave()
     }
 
@@ -369,19 +393,22 @@ class PlayerModel(private val context: Context, private val graph: AppGraph, pri
         val p = now()
         if (mediaId == 0 || target != null || over || abs(p - saved) < 1) return
         saved = p
-        graph.saw(mediaId, p)
+        graph.saw(mediaId, p, who)
     }
 
     private suspend fun beat() {
         if (player.isPlaying) save()
+        if (away) return                                            // the server ends a stream nobody asks about, which frees its place
         val s = stream ?: return
         try { client?.ping(s.id, now()) } catch (e: ApiException) {
             if (e.code == 404 && stream?.id == s.id) { stream = null; if (playing) begin(now()) }
         }
     }
 
+    fun hidden() { want(false); away = true }
+
     /** Back on screen: the server may have ended the stream meanwhile. */
-    fun shown() { if (local == null && mediaId != 0 && error == null) scope.launch { beat() } }
+    fun shown() { away = false; if (local == null && mediaId != 0 && error == null) scope.launch { beat() } }
 
     // -- subtitles ---------------------------------------------------------------------------------------------------
     private fun prefer(languages: List<String>): Subtitle? {
@@ -417,6 +444,7 @@ class PlayerModel(private val context: Context, private val graph: AppGraph, pri
     private fun close() {
         save()
         opening?.cancel()
+        retry?.cancel()
         jumping?.cancel()
         jumpTo = null
         wave++
@@ -426,9 +454,11 @@ class PlayerModel(private val context: Context, private val graph: AppGraph, pri
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().clearOverrides().setPreferredAudioLanguage(null).build()
     }
 
+    /** Say where it was, and let go of the file and the stream. */
+    fun halt() { close(); mediaId = 0; playing = false }
+
     fun release() {
-        close()
-        mediaId = 0
+        halt()
         session.release()
         player.release()
     }

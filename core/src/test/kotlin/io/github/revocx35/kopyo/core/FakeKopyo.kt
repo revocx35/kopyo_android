@@ -23,6 +23,9 @@ class FakeKopyo : AutoCloseable {
     var cutAfter = 0                                          // break the next transfer after so many bytes
     var totp = false
     @Volatile var down = false
+    @Volatile var slow = false
+    @Volatile var failing = false                             // every conversion
+    var shift = 0                                             // answer the next range from this many bytes earlier
     private var serial = 0
 
     init {
@@ -36,13 +39,15 @@ class FakeKopyo : AutoCloseable {
     val url get() = web.url("/")
     val store = object : CookieStore { override var cookie: String? = null }
 
+    fun signedIn() { store.cookie = SessionJar.origin(url) + " abc" }
+
     fun client(): KopyoClient {
         val trust = HandshakeCertificates.Builder().addTrustedCertificate(cert.certificate).build()
         val jar = SessionJar(store).apply { server = url }
         return KopyoClient(url, OkHttpClient.Builder().sslSocketFactory(trust.sslSocketFactory(), trust.trustManager).cookieJar(jar).build())
     }
 
-    private fun json(text: String, code: Int = 200) = MockResponse.Builder().code(code).addHeader("Content-Type", "application/json").body(text)
+    private fun json(text: String, code: Int = 200) = MockResponse.Builder().code(code).addHeader("Content-Type", "application/json").setHeader("Date", java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME.format(java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC))).body(text)
 
     private fun answer(r: RecordedRequest): MockResponse {
         val path = r.url.encodedPath
@@ -64,7 +69,7 @@ class FakeKopyo : AutoCloseable {
             path.endsWith("/offline") && path.startsWith("/api/media/") ->
                 json("""{"media_id":$id,"duration":100,"smaller":[{"height":720,"codec":"h264","size":2900000},{"height":480,"codec":"h264","size":900}],
                     "original":{"size":9000000,"height":1080,"codec":"hevc"},"audios":[{"index":1,"lang":"en","default":true},{"index":2,"lang":"tr"}]}""")
-            path == "/api/offline" && r.method == "POST" -> { val j = "job${++serial}"; jobs[j] = "waiting"; json("""{"id":"$j","state":"waiting","size":0}""") }
+            path == "/api/offline" && r.method == "POST" -> { val j = "job${++serial}"; jobs[j] = if (failing) "failed" else "waiting"; json("""{"id":"$j","state":"waiting","size":0}""") }
             path == "/api/offline" -> {
                 val out = jobs.entries.joinToString(",") { (k, s) -> """{"id":"$k","state":"$s","size":${film.size},"progress":0.5,"error":"${if (s == "failed") "Broken." else ""}"}""" }
                 jobs.entries.forEach { if (it.value == "waiting") it.setValue("converting") else if (it.value == "converting") it.setValue("ready") }
@@ -76,13 +81,15 @@ class FakeKopyo : AutoCloseable {
                 val range = r.headers["Range"]
                 ranges += range
                 val from = range?.removePrefix("bytes=")?.removeSuffix("-")?.toInt() ?: 0
-                val part = sent.copyOfRange(from, sent.size)
+                val start = if (range == null) 0 else from - shift
+                val part = sent.copyOfRange(start, start + sent.size - from)
                 val b = MockResponse.Builder().code(if (range == null) 200 else 206)
-                if (range != null) b.addHeader("Content-Range", "bytes $from-${sent.size - 1}/${sent.size}")
+                if (range != null) b.addHeader("Content-Range", "bytes $start-${start + sent.size - from - 1}/${sent.size}").also { shift = 0 }
                 if (cutAfter > 0) {
                     b.body(Buffer().write(part, 0, cutAfter)).setHeader("Content-Length", part.size.toString()).onResponseEnd(mockwebserver3.SocketEffect.ShutdownConnection)
                     cutAfter = 0
                 } else b.body(Buffer().write(part))
+                if (slow) b.throttleBody(200_000, 100, java.util.concurrent.TimeUnit.MILLISECONDS)
                 b
             }
             path.contains("/subtitles/") -> json("""{"cues":[[1.0,2.5,"Hello"],[2.0,4,"there"]]}""")

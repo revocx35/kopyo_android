@@ -159,7 +159,7 @@ private fun Trouble(graph: AppGraph, e: ApiException, again: () -> Unit) {
         }, Modifier.weight(1f), color = K.warn, style = MaterialTheme.typography.bodyMedium)
         Text(if (e.code == ApiException.AUTHENTIK) "Sign in" else if (needs) "Look at it" else "Try again", style = MaterialTheme.typography.labelLarge)
     }
-    if (signIn) graph.client.value?.let { c ->
+    if (signIn) client()?.let { c ->
         Door(ServerAddress.show(c.server), e, { signIn = false }) { signIn = false; again() }
     }
 }

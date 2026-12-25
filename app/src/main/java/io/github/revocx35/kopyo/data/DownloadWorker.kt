@@ -29,6 +29,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /** Runs [io.github.revocx35.kopyo.core.Downloads.run] while there is a network of the right kind, also in the background. */
@@ -37,18 +38,21 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
 
     override suspend fun doWork(): Result {
         val client = graph.client.value ?: return Result.failure()
-        if (graph.prefs.username.isEmpty()) return Result.failure()
+        val owner = graph.downloads.owner
+        if (owner.isEmpty() || graph.me.value == null) return Result.failure()
         // Android may refuse this when the app is not on screen. Then it is an ordinary job of ten minutes at a time.
         try { setForeground(getForegroundInfo()) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
         return try {
             coroutineScope {
                 val tell = launch { while (true) { delay(1500); runCatching { notifications(applicationContext).notify(ID, notification()) } } }
-                try { withContext(Dispatchers.IO) { graph.downloads.run(client, graph.prefs.username) } } finally { tell.cancel() }
+                try { withContext(Dispatchers.IO) { graph.downloads.run(client, owner) } } finally { tell.cancel() }
             }
             if (graph.downloads.hasWork) Result.retry() else Result.success()
         } catch (e: ApiException) {
             // without a sign-in there is nothing to try; signing in starts this again
             if (e.code == 401 || e.code < 0) Result.failure() else Result.retry()
+        } catch (_: IOException) {
+            Result.retry()
         }
     }
 
@@ -76,11 +80,14 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             it.createNotificationChannel(NotificationChannel(CHANNEL, "Downloads", NotificationManager.IMPORTANCE_LOW))
         }
 
-        /** (Re)start the work. What runs is cut off and goes on where it was. */
-        fun enqueue(graph: AppGraph) {
+        /**
+         * There is something to do. What runs already sees it by itself, and one more run follows in case it was just leaving.
+         * [anew]: the kind of network changed, so what runs is cut off and goes on where it was.
+         */
+        fun enqueue(graph: AppGraph, anew: Boolean = false) {
             notifications(graph.context)
             val net = if (graph.prefs.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
-            WorkManager.getInstance(graph.context).enqueueUniqueWork(WORK, ExistingWorkPolicy.REPLACE, OneTimeWorkRequestBuilder<DownloadWorker>()
+            WorkManager.getInstance(graph.context).enqueueUniqueWork(WORK, if (graph.downloads.busy && !anew) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE, OneTimeWorkRequestBuilder<DownloadWorker>()
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(net).build())
                 .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS).build())
         }

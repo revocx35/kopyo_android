@@ -12,7 +12,7 @@ Native client (Kotlin, Compose) for the Kopyo server, which is its own repo (`ko
 ## Commands
 ```bash
 export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
-./gradlew :core:test :app:testDebugUnitTest :app:lintDebug      # 19 tests
+./gradlew :core:test :app:testDebugUnitTest :app:lintDebug      # 27 tests
 ./gradlew :app:assembleRelease                                  # signed when keystore.properties exists
 ./gradlew --stop                                                # always before the emulator
 eval "$(scripts/dev-kopyo.sh up)"; scripts/emulator.sh start; python3 scripts/e2e.py; scripts/emulator.sh stop; scripts/dev-kopyo.sh down
@@ -36,6 +36,7 @@ On the dev host every heavy command runs as `flock /run/lock/heavy-jobs heavy <c
 
 ## Gotchas
 - The player's clock is `offset + position`: the server starts a new stream at far seeks, and the stream looks "live" while it is still being made.
+- `Downloads.change` never throws and saves on another thread. Files are the truth: `load()` copes with a list that is a moment old.
 - 409 on `/seek`: a newer jump won on the server. Ask again, don't fail.
 - Some phones' decoder chips give up (the emulator's too): `PlayerModel.softly` switches to Android's own decoders after the first failure.
 - UI Automator can't read a screen that never rests, and right after booting the emulator shows "isn't responding" for its own parts. `e2e.py` handles both.

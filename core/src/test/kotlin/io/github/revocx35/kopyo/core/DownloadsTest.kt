@@ -26,9 +26,9 @@ class DownloadsTest {
     private val film = Title(key = "tt1", kind = "movie", title = "X", next = Next(media_id = 7, duration = 100.0))
     private val show = Title(key = "tt2", kind = "show", title = "Y")
 
-    @Before fun open() { kopyo.store.cookie = "abc"; d = reopen() }
+    @Before fun open() { kopyo.signedIn(); d = reopen() }
     @After fun close() = kopyo.close()
-    private fun reopen() = Downloads(File(tmp.root, "offline"), { free })
+    private fun reopen() = Downloads(File(tmp.root, "offline"), { free }).apply { owner = "alex" }
     private fun run(d: Downloads = this.d) = runBlocking { d.run(kopyo.client(), "alex", 10) }
     private val only get() = d.items.value.single()
 
@@ -130,8 +130,20 @@ class DownloadsTest {
     @Test fun `somebody else's downloads wait for them`() {
         d.add(film, emptyList(), Quality(), "deniz")
         run()
-        assertEquals(DownloadState.Waiting, only.state)
+        assertTrue("not shown to alex", d.items.value.isEmpty())
         assertTrue(kopyo.jobs.isEmpty())
+        d.add(film, emptyList(), Quality(480), "alex")                          // the same film, once for each of them
+        run()
+        d.saw(7, 40.0, 1000.0, "alex")
+        d.owner = "deniz"
+        assertNull(d.ready(7))
+        assertEquals(DownloadState.Waiting, only.state)
+        assertEquals(0.0, only.position, 0.0)
+        assertEquals(kopyo.film.size.toLong(), d.others)
+        runBlocking { d.clearOthers() }
+        assertEquals(0L, d.others)
+        assertTrue(d.pending("alex").isEmpty())
+        assertEquals(1, d.items.value.size)
     }
 
     @Test fun `places are kept offline and told later`() = runBlocking {
@@ -150,6 +162,83 @@ class DownloadsTest {
         d.saw(7, 90.5, 1020.0, "alex")                                          // the credits
         assertTrue(only.watched)
         assertEquals(0.0, only.position, 0.0)
+    }
+
+    @Test fun `a damaged list does not cost the films`() {
+        d.add(film, emptyList(), Quality(), "alex")
+        run()
+        val file = File(tmp.root, "offline/index.json")
+        for (bad in listOf("{ half of", "")) {
+            file.writeText(bad)
+            d = reopen()
+            assertTrue(only.done)
+            assertArrayEquals(kopyo.film, d.video(only).readBytes())
+        }
+        file.delete()
+        assertTrue(reopen().items.value.single().done)
+    }
+
+    @Test fun `the wrong part of a file is refused`() {
+        kopyo.cutAfter = 1_000_000
+        d.add(film, emptyList(), Quality(), "alex")
+        try { run(); fail() } catch (_: ApiException) { }
+        kopyo.shift = 500_000                                                   // the right length and total, from another place
+        run()
+        assertTrue(only.toString(), only.done)
+        assertArrayEquals(kopyo.film, d.video(only).readBytes())
+        assertEquals(1, only.restarts)
+    }
+
+    @Test fun `pausing and going on at once never makes half a film`() = runBlocking {
+        kopyo.slow = true
+        d.add(film, emptyList(), Quality(), "alex")
+        val work = async(Dispatchers.Default) { d.run(kopyo.client(), "alex", 10) }
+        while (only.state != DownloadState.Fetching) delay(2)
+        repeat(20) { d.pause(only.id); d.resume(only.id); delay(20) }
+        kopyo.slow = false
+        work.await()
+        assertTrue(only.done)
+        assertArrayEquals(kopyo.film, d.video(only).readBytes())
+    }
+
+    @Test fun `what the server lost or refused is known after a restart`() {
+        d.add(film, emptyList(), Quality(), "alex")
+        kopyo.failing = true
+        run()
+        assertEquals(DownloadState.Failed, only.state)
+        assertEquals(DownloadState.Failed, reopen().items.value.single().state)
+    }
+
+    @Test fun `jobs are dropped at the server also when it is away at first`() = runBlocking {
+        d.add(film, emptyList(), Quality(), "alex")
+        val work = async(Dispatchers.Default) { d.run(kopyo.client(), "alex", 10) }
+        while (only.job.isEmpty()) delay(2)
+        work.cancelAndJoin()
+        d.remove(listOf(only.id))
+        assertTrue(d.hasWork)
+        kopyo.down = true
+        d.run(kopyo.client(), "alex", 10)
+        kopyo.down = false
+        d = reopen()
+        assertTrue(d.hasWork)
+        d.run(kopyo.client(), "alex", 10)
+        assertFalse(d.hasWork)
+        assertTrue(kopyo.jobs.isEmpty())
+    }
+
+    @Test fun `an older place does not replace a newer one`() {
+        d.saw(7, 50.0, 1010.0, "alex")
+        d.saw(7, 40.0, 1000.0, "alex")
+        assertEquals(50.0, d.pending("alex").single().position, 0.0)
+    }
+
+    @Test fun `a full disk is said, not thrown`() {
+        d.add(film, emptyList(), Quality(), "alex")
+        File(d.folder(only), "video").mkdirs()                                  // it can't be written to
+        File(d.folder(only), "video/x").writeText("x")
+        run()
+        assertEquals(DownloadState.Failed, only.state)
+        assertTrue(only.error, "saved" in only.error)
     }
 
     @Test fun `the best match for a wish`() {

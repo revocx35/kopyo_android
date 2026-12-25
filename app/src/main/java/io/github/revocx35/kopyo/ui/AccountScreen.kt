@@ -43,6 +43,7 @@ fun AccountScreen(back: () -> Unit) {
     var wifi by remember { mutableStateOf(graph.prefs.wifiOnly) }
     var streamWifi by remember { mutableStateOf(graph.prefs.streamWifi) }
     var streamMobile by remember { mutableStateOf(graph.prefs.streamMobile) }
+    val kept by graph.downloads.items.collectAsStateWithLifecycle()
     var leaving by remember { mutableStateOf(false) }
     val stream = listOf(0 to "Best") + HEIGHTS.map { it to "Up to ${it}p" }
 
@@ -55,7 +56,7 @@ fun AccountScreen(back: () -> Unit) {
         }
         Panel {
             Text("Downloads", style = MaterialTheme.typography.titleMedium)
-            Toggle("Only on Wi-Fi", "Downloads wait while you are on mobile data", wifi, { wifi = it; graph.prefs.wifiOnly = it; if (graph.downloads.hasWork) DownloadWorker.enqueue(graph) })
+            Toggle("Only on Wi-Fi", "Downloads wait while you are on mobile data", wifi, { wifi = it; graph.prefs.wifiOnly = it; if (graph.downloads.hasWork) DownloadWorker.enqueue(graph, anew = true) })
             Text("You choose the size each time you download. The last choice is remembered.", color = K.mut, style = MaterialTheme.typography.bodySmall)
         }
         Panel {
@@ -73,7 +74,7 @@ fun AccountScreen(back: () -> Unit) {
         Text("Kopyo for Android ${BuildConfig.VERSION_NAME}", color = K.mut, style = MaterialTheme.typography.bodySmall)
     }
     if (leaving) {
-        val n = graph.downloads.items.value.size
+        val n = kept.size
         AlertDialog({ leaving = false }, { Pill("Sign out", { leaving = false; graph.scope.launch { graph.signOut() } }, Modifier.testTag("really"), primary = true) },
             dismissButton = { Pill("Stay", { leaving = false }, quiet = true) }, title = { Text("Sign out?") },
             text = { Text(if (n > 0) "${Say.plural(n, "download")} on this phone will be removed too." else "You need your password to come back.") })

@@ -13,11 +13,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.Executor
 
 /** Which file to keep. [height] 0 is the original. [audio] is a language, because track numbers differ between episodes. */
 @Serializable data class Quality(val height: Int = 720, val codec: String = "h264", val audio: String = "")
@@ -45,7 +47,11 @@ enum class DownloadState { Waiting, Converting, Fetching, Done, Paused, Failed }
 /** A place in a film that the server does not know yet. */
 @Serializable data class Seen(val mediaId: Int, val position: Double, val at: Double, val user: String)
 
-@Serializable private data class Shelf(val items: List<Download> = emptyList(), val seen: List<Seen> = emptyList())
+/** A job at the server that nobody needs any more. */
+@Serializable data class Drop(val job: String, val user: String)
+
+@Serializable private data class Shelf(val items: List<Download> = emptyList(), val seen: List<Seen> = emptyList(), val drops: List<Drop> = emptyList(),
+                                       val version: Int = 1)
 
 /** What to ask the server for: height 0 is the original. */
 data class Pick(val height: Int, val codec: String, val size: Long, val audio: Int?)
@@ -69,13 +75,21 @@ fun pick(o: OfflineOptions, want: Quality): Pick {
  * The films on this phone: the list, the files, and the work of getting them. The server converts one after the other;
  * this side asks for the next few, fetches what is ready, and goes on where it stopped after a break.
  *
- * Every item has a folder: `video`, `extras.json`, `sub-<ref>.json`, `poster`, `still`.
+ * Every item has a folder: `video`, `extras.json`, `sub-<ref>.json`, `poster`, `still`, and `item.json` once it is complete, so
+ * that the films survive a damaged list.
+ *
+ * Everything belongs to somebody: `user` is an account on one server. Only what belongs to [owner] is shown and played.
+ * [disk] writes the list; the app uses a thread of its own, because the screen changes the list too.
  */
-class Downloads(private val dir: File, private val space: () -> Long, private val clock: () -> Long = System::currentTimeMillis) {
+class Downloads(private val dir: File, private val space: () -> Long, private val clock: () -> Long = System::currentTimeMillis,
+                private val disk: Executor = Executor { it.run() }) {
     private val index = File(dir, "index.json")
     private val lock = Any()
     private var shelf = load()
-    private val _items = MutableStateFlow(shelf.items)
+    /** Whose downloads these are right now. The last one stays while nobody is signed in. */
+    @Volatile var owner = ""
+        set(v) { field = v; synchronized(lock) { show() } }
+    private val _items = MutableStateFlow(emptyList<Download>())
     val items: StateFlow<List<Download>> = _items.asStateFlow()
     private val running = Mutex()
 
@@ -87,9 +101,10 @@ class Downloads(private val dir: File, private val space: () -> Long, private va
     fun poster(d: Download) = File(folder(d), "poster")
     fun still(d: Download) = File(folder(d), "still")
     fun find(id: String) = shelf.items.firstOrNull { it.id == id }
-    fun ready(mediaId: Int) = shelf.items.firstOrNull { it.mediaId == mediaId && it.done && video(it).isFile }
-    fun of(mediaId: Int) = shelf.items.firstOrNull { it.mediaId == mediaId }
-    val used: Long get() = shelf.items.sumOf { if (it.done) it.size else it.have }
+    fun ready(mediaId: Int) = shelf.items.firstOrNull { it.mediaId == mediaId && it.user == owner && it.done && video(it).isFile }
+    val used: Long get() = shelf.items.filter { it.user == owner }.sumOf { if (it.done) it.size else it.have }
+    /** What other accounts keep on this phone. */
+    val others: Long get() = shelf.items.filter { it.user != owner }.sumOf { if (it.done) it.size else it.have }
 
     fun extras(d: Download): Extras? = runCatching { KopyoJson.decodeFromString<Extras>(File(folder(d), "extras.json").readText()) }.getOrNull()
     fun cues(d: Download, ref: String): List<Cue>? =
@@ -100,21 +115,44 @@ class Downloads(private val dir: File, private val space: () -> Long, private va
     // -- the list ------------------------------------------------------------------------------------------------
     private fun load(): Shelf {
         dir.mkdirs()
-        val s = runCatching { KopyoJson.decodeFromString<Shelf>(index.readText()) }.getOrNull() ?: Shelf()
+        val s = try {
+            KopyoJson.decodeFromString<Shelf>(index.readText())
+        } catch (_: Exception) {
+            // The first start, or a damaged list. The films are more precious than the list: take what is complete.
+            if (index.exists()) index.renameTo(File(dir, "index.bad"))
+            return Shelf(dir.listFiles().orEmpty().filter { it.isDirectory }.mapNotNull { complete(it.name) }.sortedBy { it.added })
+        }
         val known = s.items.map { it.id }.toSet()
         dir.listFiles().orEmpty().filter { it.isDirectory && it.name !in known }.forEach { it.deleteRecursively() }
-        // the count on file is older than the file itself when the app was killed
-        return s.copy(items = s.items.map { if (it.done || it.job.isEmpty()) it else it.copy(have = File(File(dir, it.id), "video").length()) })
+        return s.copy(items = s.items.mapNotNull {
+            when {
+                // the list on disk is a moment older than the files when the app was killed
+                it.done -> it.takeIf { d -> video(d).isFile }
+                else -> complete(it.id) ?: if (it.job.isEmpty()) it else it.copy(have = video(it).length())
+            }
+        })
     }
 
+    private fun complete(id: String): Download? =
+        runCatching { KopyoJson.decodeFromString<Download>(File(File(dir, id), "item.json").readText()) }.getOrNull()?.takeIf { it.id == id && it.done && video(it).length() == it.size }
+
+    private fun show() { _items.value = shelf.items.filter { it.user == owner } }
+
     private fun change(save: Boolean = true, f: (Shelf) -> Shelf) = synchronized(lock) {
-        shelf = f(shelf)
-        _items.value = shelf.items
-        if (save) {
+        val was = shelf
+        shelf = f(was)
+        if (shelf == was) return@synchronized
+        show()
+        if (save) disk.execute { write() }
+    }
+
+    /** A full disk must not stop anything: the list is written with the next change, and [load] copes with an older one. */
+    private fun write() = synchronized(index) {
+        try {
             val tmp = File(dir, "index.tmp")
             FileOutputStream(tmp).use { it.write(KopyoJson.encodeToString(Shelf.serializer(), shelf).toByteArray()); it.fd.sync() }
-            if (!tmp.renameTo(index)) throw IOException("The list of downloads could not be saved.")
-        }
+            tmp.renameTo(index)
+        } catch (_: IOException) { false }
     }
 
     private fun edit(id: String, save: Boolean = true, f: (Download) -> Download) = change(save) { s -> s.copy(items = s.items.map { if (it.id == id) f(it) else it }) }
@@ -123,10 +161,10 @@ class Downloads(private val dir: File, private val space: () -> Long, private va
     fun add(t: Title, episodes: List<Episode>, want: Quality, user: String) {
         val list = if (t.isShow) episodes.filter { it.here } else listOfNotNull(t.next?.let { Episode(media_id = it.media_id, duration = it.duration) })
         change { s ->
-            val have = s.items.filter { it.state != DownloadState.Failed }.map { it.mediaId }.toSet()
+            val have = s.items.filter { it.user == user && it.state != DownloadState.Failed }.map { it.mediaId }.toSet()
             // one file can hold two episodes: once is enough
             val new = list.distinctBy { it.media_id }.filter { it.media_id !in have }
-            val again = s.items.filter { it.state == DownloadState.Failed && new.any { n -> n.media_id == it.mediaId } }
+            val again = s.items.filter { it.user == user && it.state == DownloadState.Failed && new.any { n -> n.media_id == it.mediaId } }
             again.forEach { folder(it).deleteRecursively() }
             s.copy(items = s.items - again.toSet() + new.map {
                 Download(UUID.randomUUID().toString(), it.media_id, t.key, t.imdb, t.kind, t.title, t.year, it.season, it.episode, it.name, it.duration, user, clock(), want)
@@ -139,26 +177,32 @@ class Downloads(private val dir: File, private val space: () -> Long, private va
         if (it.state == DownloadState.Paused || it.state == DownloadState.Failed) it.copy(state = DownloadState.Waiting, error = "", restarts = 0) else it
     }
 
-    /** The files go at once; the server's copy is dropped by [run], or goes by itself after three days. */
+    /** The files go at once, the server's copy with the next [run]. */
     fun remove(ids: Collection<String>) {
         val gone = shelf.items.filter { it.id in ids }
-        change { s -> s.copy(items = s.items.filterNot { it.id in ids }) }
+        change { s -> s.copy(items = s.items.filterNot { it.id in ids }, drops = s.drops + gone.filter { it.job.isNotEmpty() }.map { Drop(it.job, it.user) }) }
         gone.forEach { folder(it).deleteRecursively() }
-        synchronized(lock) { orphans += gone.filter { it.job.isNotEmpty() && !it.done }.map { it.job } }
     }
-    private val orphans = mutableSetOf<String>()
 
-    fun clear() {
-        remove(shelf.items.map { it.id })
-        change { Shelf() }
+    /** Wait until the work has stopped. Cancel it first. */
+    suspend fun idle() { withTimeoutOrNull(10_000) { running.withLock { } } }
+
+    /** Forget everything of an account. */
+    suspend fun clear(user: String) {
+        remove(shelf.items.filter { it.user == user }.map { it.id })
+        change { s -> s.copy(seen = s.seen.filterNot { it.user == user }, drops = s.drops.filterNot { it.user == user }) }
     }
+
+    /** Forget what other accounts keep here. Their copies on the server go by themselves. */
+    suspend fun clearOthers() = shelf.items.map { it.user }.distinct().filter { it != owner }.forEach { clear(it) }
 
     // -- where people are ----------------------------------------------------------------------------------------
     /** Remember a place: on the phone at once, on the server when it can be reached ([flush]). [at] is by the server's clock. */
     fun saw(mediaId: Int, position: Double, at: Double, user: String) {
         if (position < 15) return
         change { s ->
-            s.copy(items = s.items.map { if (it.mediaId == mediaId) place(it, position) else it },
+            if (s.seen.any { it.mediaId == mediaId && it.user == user && it.at > at }) return@change s          // two saves overtook each other
+            s.copy(items = s.items.map { if (it.mediaId == mediaId && it.user == user) place(it, position) else it },
                 seen = s.seen.filterNot { it.mediaId == mediaId && it.user == user } + Seen(mediaId, position, at, user))
         }
     }
@@ -206,10 +250,7 @@ class Downloads(private val dir: File, private val space: () -> Long, private va
             coroutineScope {
                 while (true) {
                     ensureActive()
-                    synchronized(lock) { orphans.toList() }.forEach { job ->
-                        quietly { client.offlineDrop(job) }
-                        synchronized(lock) { orphans -= job }
-                    }
+                    drop(client, user)
                     val todo = shelf.items.filter { it.active && it.user == user }
                     if (todo.isEmpty()) break
                     todo.filter { it.job.isEmpty() }.take(maxOf(0, AHEAD - todo.count { it.job.isNotEmpty() })).forEach { ask(client, it) }
@@ -219,6 +260,7 @@ class Downloads(private val dir: File, private val space: () -> Long, private va
                     val watch = launch { while (true) { delay(wait * 2); quietly { look(client, user) } } }
                     try { fetch(client, next) } finally { watch.cancel() }
                 }
+                drop(client, user)
                 shelf.items.filter { it.done && it.user == user && it.missing.isNotEmpty() && it.subTries < SUB_TRIES }.forEach { subs(client, it) }
             }
         } finally {
@@ -226,7 +268,17 @@ class Downloads(private val dir: File, private val space: () -> Long, private va
         }
     }
 
-    val hasWork get() = shelf.items.any { it.active || it.done && it.missing.isNotEmpty() && it.subTries < SUB_TRIES }
+    val hasWork get() = shelf.drops.any { it.user == owner } ||
+        shelf.items.any { it.user == owner && (it.active || it.done && it.missing.isNotEmpty() && it.subTries < SUB_TRIES) }
+    val busy get() = running.isLocked
+
+    /** Tell the server which jobs are over. What it does not hear is said again later. */
+    private suspend fun drop(client: KopyoClient, user: String) {
+        for (x in shelf.drops.filter { it.user == user }) {
+            try { client.offlineDrop(x.job) } catch (e: ApiException) { if (e.code != 404) { if (e.passing) return else throw e } }
+            change { s -> s.copy(drops = s.drops - x) }
+        }
+    }
 
     private suspend fun quietly(f: suspend () -> Unit) {
         try { f() } catch (e: CancellationException) { throw e } catch (_: IOException) { }
@@ -245,7 +297,7 @@ class Downloads(private val dir: File, private val space: () -> Long, private va
                 kept = it.active
                 if (it.active) it.copy(job = job.id, height = p.height, codec = p.codec, size = if (job.size > 0) job.size else p.size, have = 0, part = 0.0) else it
             }
-            if (!kept) quietly { client.offlineDrop(job.id) }
+            if (!kept) change { s -> s.copy(drops = s.drops + Drop(job.id, d.user)) }
         } catch (e: ApiException) {
             if (e.code == 404 || e.code == 409) fail(d.id, e.message ?: "This is not available.") else if (e.code != 429) throw e
         }
@@ -254,6 +306,7 @@ class Downloads(private val dir: File, private val space: () -> Long, private va
     /** Bring the list in line with the server's. Returns one that can be fetched. */
     private suspend fun look(client: KopyoClient, user: String): Download? {
         val jobs = client.offlineJobs().associateBy { it.id }
+        val before = shelf.items
         change(save = false) { s ->
             s.copy(items = s.items.map { d ->
                 if (!d.active || d.job.isEmpty() || d.user != user) return@map d
@@ -267,6 +320,9 @@ class Downloads(private val dir: File, private val space: () -> Long, private va
                 }
             })
         }
+        // how far it is changes all the time, anything else must be known after a restart too
+        fun lasting(l: List<Download>) = l.map { listOf(it.id, it.state, it.job, it.restarts, it.size) }
+        if (lasting(before) != lasting(shelf.items)) disk.execute { write() }
         return shelf.items.firstOrNull { it.active && it.user == user && it.job.isNotEmpty() && jobs[it.job]?.state == "ready" }
     }
 
@@ -278,11 +334,13 @@ class Downloads(private val dir: File, private val space: () -> Long, private va
             if (space() < d.size - out.length() + SPARE) return fail(d.id, "There is not enough room on this phone. It needs ${Say.size(d.size)}.")
             edit(d.id) { if (it.active) it.copy(state = DownloadState.Fetching) else it }
             if (!File(into, "extras.json").isFile) around(client, d)
-            transfer(client, d, out)
-            if (find(d.id)?.active != true) return
+            if (!transfer(client, d, out)) return
             val left = extras(d)?.let { wanted(it) }.orEmpty().map { it.ref }
-            edit(d.id) { it.copy(state = DownloadState.Done, have = d.size, size = d.size, part = 1.0, job = "", missing = left) }
-            quietly { client.offlineDrop(d.job) }
+            val now = find(d.id)?.takeIf { it.active && it.job == d.job } ?: return
+            val whole = now.copy(state = DownloadState.Done, have = d.size, size = d.size, part = 1.0, job = "", missing = left)
+            File(into, "item.json").writeText(KopyoJson.encodeToString(Download.serializer(), whole))
+            change { s -> if (s.items.none { it.id == d.id && it.active && it.job == d.job }) s else
+                s.copy(items = s.items.map { if (it.id == d.id) whole else it }, drops = s.drops + Drop(d.job, d.user)) }
             find(d.id)?.let { subs(client, it) }
         } catch (e: ApiException) {
             // 404, 409, 416: that job is over, and what is here of it belongs to nothing any more
@@ -292,20 +350,27 @@ class Downloads(private val dir: File, private val space: () -> Long, private va
                 if (!it.active) it else if (it.restarts >= 3) it.copy(state = DownloadState.Failed, error = e.message ?: "The server lost this download.")
                 else it.copy(state = DownloadState.Waiting, job = "", have = 0, part = 0.0, restarts = it.restarts + 1)
             }
+        } catch (_: IOException) {
+            fail(d.id, "The file could not be saved. Is this phone full?")
         } finally {
             speed.value = 0.0
             if (find(d.id) == null) into.deleteRecursively()    // removed while it was being written
         }
     }
 
-    private suspend fun transfer(client: KopyoClient, d: Download, out: File) = withContext(Dispatchers.IO) {
+    /** True when the whole file is here, false when it was paused or removed meanwhile. */
+    private suspend fun transfer(client: KopyoClient, d: Download, out: File): Boolean = withContext(Dispatchers.IO) {
         if (out.length() > d.size) out.delete()
         var at = out.length()
-        if (at == d.size) return@withContext
+        if (at == d.size) return@withContext true
         client.offlineFile(d.job, at).use { r ->
-            if (at > 0 && r.code != 206) { out.delete(); at = 0 }
-            val whole = if (r.code == 206) r.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull() else r.body.contentLength()
-            if (whole != d.size) throw ApiException(409, "The file on the server changed.")
+            // exactly the rest that was asked for, or all of it again: anything else would make a file that is broken inside
+            val rest = Regex("bytes (\\d+)-(\\d+)/(\\d+)").matchEntire(r.header("Content-Range").orEmpty())?.destructured?.toList()?.map { it.toLong() }
+            when {
+                r.code == 200 && r.body.contentLength() == d.size -> { out.delete(); at = 0 }
+                r.code == 206 && at > 0 && rest == listOf(at, d.size - 1, d.size) -> Unit
+                else -> throw ApiException(409, "The file on the server changed.")
+            }
             FileOutputStream(out, true).use { f ->
                 val buffer = ByteArray(256 * 1024)
                 val source = r.body.byteStream()
@@ -315,14 +380,12 @@ class Downloads(private val dir: File, private val space: () -> Long, private va
                     currentCoroutineContext().ensureActive()
                     val n = try { source.read(buffer) } catch (e: IOException) { throw KopyoClient.translate(e) }
                     if (n < 0) break
-                    try { f.write(buffer, 0, n) } catch (e: IOException) {
-                        fail(d.id, "The file could not be saved. Is this phone full?")
-                        return@withContext
-                    }
+                    if (at + n > d.size) throw ApiException(409, "The file on the server changed.")
+                    f.write(buffer, 0, n)
                     at += n
                     val now = clock()
                     if (now - told >= 500) {
-                        if (find(d.id)?.active != true) return@withContext        // paused or removed
+                        if (find(d.id)?.let { it.active && it.job == d.job } != true) return@withContext false
                         speed.value = (at - before) * 1000.0 / (now - told)
                         told = now
                         before = at
@@ -333,6 +396,7 @@ class Downloads(private val dir: File, private val space: () -> Long, private va
             }
         }
         if (out.length() != d.size) throw ApiException(ApiException.UNREACHABLE, "The connection broke.")
+        true
     }
 
     /** What the player needs besides the video. Pictures are nice to have. */
@@ -360,15 +424,6 @@ class Downloads(private val dir: File, private val space: () -> Long, private va
         }
         if (find(d.id) == null) folder(d).deleteRecursively()
         edit(d.id) { it.copy(missing = left, subTries = it.subTries + 1) }
-    }
-
-    /** Look for subtitles again, for example after new ones were found on the server. */
-    suspend fun refreshSubtitles(client: KopyoClient, d: Download) {
-        val x = client.extras(d.mediaId)
-        File(folder(d), "extras.json").writeText(KopyoJson.encodeToString(Extras.serializer(), x))
-        val here = subtitles(d).map { it.ref }
-        edit(d.id) { it.copy(missing = wanted(x).map { s -> s.ref } - here.toSet(), subTries = 0) }
-        find(d.id)?.let { subs(client, it) }
     }
 
     companion object {

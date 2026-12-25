@@ -56,13 +56,18 @@ fun DownloadsScreen(open: ((String) -> Unit)?) {
     // what was watched elsewhere
     LaunchedEffect(Unit) {
         val c = graph.client.value ?: return@LaunchedEffect
-        if (open != null) withContext(Dispatchers.IO) { runCatching { items.filter { it.done }.map { it.key }.distinct().take(30).forEach { graph.downloads.learn(c, it, graph.prefs.username) } } }
+        if (open != null) withContext(Dispatchers.IO) { runCatching { items.filter { it.done }.map { it.key }.distinct().take(30).forEach { graph.downloads.learn(c, it, graph.downloads.owner) } } }
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp, 8.dp, 18.dp, 28.dp)) {
         item("head") {
             Column(Modifier.padding(bottom = 10.dp), Arrangement.spacedBy(6.dp)) {
                 Text("Downloads", style = MaterialTheme.typography.headlineLarge)
                 Text("${if (items.isEmpty()) "Nothing" else Say.size(maxOf(0, graph.downloads.used))} used, ${Say.size(graph.free())} free", color = K.mut)
+                var others by remember { mutableStateOf(graph.downloads.others) }
+                if (others > 0) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Another account keeps ${Say.size(others)} on this phone.", Modifier.weight(1f), color = K.mut, style = MaterialTheme.typography.bodySmall)
+                    Pill("Remove", { scope.launch(Dispatchers.IO) { graph.downloads.clearOthers(); others = graph.downloads.others } }, quiet = true)
+                }
                 val seen = items.filter { it.done && it.watched }
                 if (seen.isNotEmpty()) Pill("Remove ${seen.size} watched", { gone = seen }, icon = Ico.bin)
             }
@@ -87,7 +92,7 @@ fun DownloadsScreen(open: ((String) -> Unit)?) {
         }
     }
     gone?.let { list ->
-        AlertDialog({ gone = null }, { Pill("Remove", { gone = null; scope.launch(Dispatchers.IO) { graph.downloads.remove(list.map { it.id }) } }, Modifier.testTag("remove"), primary = true) },
+        AlertDialog({ gone = null }, { Pill("Remove", { gone = null; scope.launch(Dispatchers.IO) { graph.downloads.remove(list.map { it.id }); if (graph.downloads.hasWork) DownloadWorker.enqueue(graph) } }, Modifier.testTag("remove"), primary = true) },
             dismissButton = { Pill("Keep", { gone = null }, quiet = true) }, title = { Text(if (list.size == 1) "Remove ${DownloadWorker.name(list[0])}?" else "Remove ${list.size} downloads?") },
             text = { Text("Only the copy on this phone goes. It stays in your library.") })
     }

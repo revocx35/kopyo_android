@@ -12,6 +12,9 @@ class Prefs(context: Context) {
     var username: String get() = sp.getString("username", "")!!; set(v) = sp.edit { putString("username", v) }
     var role: String get() = sp.getString("role", "")!!; set(v) = sp.edit { putString("role", v) }
 
+    /** The account on its server, by numbers that stay the same when a name or an address changes ([AppGraph.owner]). */
+    var owner: String get() = sp.getString("owner", "")!!; set(v) = sp.edit { putString("owner", v) }
+
     /** The server's clock minus this phone's, in seconds. */
     var ahead: Double get() = sp.getFloat("ahead", 0f).toDouble(); set(v) = sp.edit { putFloat("ahead", v.toFloat()) }
 
@@ -29,5 +32,5 @@ class Prefs(context: Context) {
     var subtitles: String? get() = sp.getString("subs", null); set(v) = sp.edit { putString("subs", v) }
     var subtitleSize: Float get() = sp.getFloat("sub_size", 1f); set(v) = sp.edit { putFloat("sub_size", v) }
 
-    fun forgetAccount() = sp.edit { remove("username"); remove("role"); remove("subs") }
+    fun forgetAccount() = sp.edit { remove("username"); remove("role"); remove("owner"); remove("subs") }
 }

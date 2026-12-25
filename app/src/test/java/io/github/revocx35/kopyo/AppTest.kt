@@ -70,7 +70,7 @@ class AppTest {
             path == "/api/login" -> if ("right" in r.body?.utf8().orEmpty())
                 json("""{"ok":true}""").addHeader("Set-Cookie", "__Host-kopyo=abc; Path=/; Secure; HttpOnly; SameSite=strict").build()
                 else json("""{"detail":"Wrong username or password."}""", 401).build()
-            path == "/api/session" -> json(if (signedIn) """{"logged_in":true,"csrf":"t","user":{"id":1,"username":"alex","role":"member"}}""" else """{"logged_in":false}""").build()
+            path == "/api/session" -> json(if (signedIn) """{"logged_in":true,"csrf":"t","server":"server-1","user":{"id":1,"username":"alex","role":"member"}}""" else """{"logged_in":false}""").build()
             !signedIn -> json("""{"detail":"Sign in first."}""", 401).build()
             path == "/api/home" -> json("""{"continue":[],"rows":[],"featured":[]}""").build()
             path == "/api/logout" -> json("""{"ok":true}""").build()
@@ -97,9 +97,10 @@ class AppTest {
         ui.onNodeWithTag("go").performClick()
         ui.waitUntil(15_000) { graph.me.value != null }
         assertEquals("alex", graph.me.value?.username)
+        assertEquals("server-1/1", graph.downloads.owner)
 
         graph.prefs.wifiOnly = true
-        graph.downloads.add(Title(key = "tt1", title = "A Film", kind = "movie", next = Next(media_id = 7)), emptyList(), Quality(480, "h264", ""), "alex")
+        graph.downloads.add(Title(key = "tt1", title = "A Film", kind = "movie", next = Next(media_id = 7)), emptyList(), Quality(480, "h264", ""), graph.downloads.owner)
         assertEquals(1, graph.downloads.items.value.size)
         ui.onNodeWithContentDescription("Your account").performClick()
         ui.waitUntilAtLeastOneExists(hasTestTag("signout"), 15_000)
@@ -125,6 +126,14 @@ class AppTest {
         graph.connect(web.url("/"))
         assertEquals(1, graph.trust.pinned().size)
         assertEquals(ApiException.CERTIFICATE, code())
+        // trusting the new one ends the trust in the old one
+        graph.trust.pin(graph.trust.lastRejected!!.first())
+        graph.http.connectionPool.evictAll()
+        assertEquals(200, code())
+        web.close()
+        web = server(cert)
+        graph.connect(web.url("/"))
+        assertEquals(ApiException.CERTIFICATE, code())
         // another host does not inherit the trust
         graph.trust.serverHost = "elsewhere.example"
         assertTrue(graph.trust.pinned().isEmpty())
@@ -140,6 +149,7 @@ class AppTest {
             assertTrue(graph.refresh())
             graph.signOut()
             assertNull(graph.me.value)
+            assertEquals("", graph.downloads.owner)
             try { graph.client.value!!.home(); fail("still signed in") } catch (e: ApiException) { assertEquals(401, e.code) }
         }
     }
