@@ -26,9 +26,5 @@ dependencies {
 }
 
 tasks.test {
-    // LiveServerTest runs only when these are set (scripts/dev-kopyo.sh prints them).
-    val live = listOf("KOPYO_IT_URL", "KOPYO_IT_USER", "KOPYO_IT_PASSWORD", "KOPYO_IT_CA")
-    live.forEach { key -> System.getenv(key)?.let { environment(key, it) } }
-    inputs.property("liveTarget", System.getenv("KOPYO_IT_URL") ?: "")
     testLogging { events("failed", "skipped"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }
