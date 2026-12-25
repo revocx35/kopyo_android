@@ -8,7 +8,8 @@ APK=app/build/outputs/apk/release/app-release.apk
 grep -q "versionName = \"$V\"" app/build.gradle.kts || { echo "versionName in app/build.gradle.kts is not $V" >&2; exit 1; }
 [ -z "$(git status --porcelain)" ] || { echo "working tree not clean" >&2; exit 1; }
 [ "$APK" -nt app/build.gradle.kts ] || { echo "$APK is older than the build file: rebuild" >&2; exit 1; }
-"${ANDROID_HOME:-/opt/android-sdk}"/build-tools/*/apksigner verify "$APK" >/dev/null 2>&1 || { echo "$APK is not signed" >&2; exit 1; }
+SIGNER=$(ls -d "${ANDROID_HOME:-/opt/android-sdk}"/build-tools/*/apksigner | sort -V | tail -1)      # several versions may be installed
+"$SIGNER" verify "$APK" >/dev/null 2>&1 || { echo "$APK is not signed" >&2; exit 1; }
 CODE=$(grep -oP 'versionCode = \K[0-9]+' app/build.gradle.kts)
 OUT="$(mktemp -d)"
 cp "$APK" "$OUT/kopyo-android-$V.apk"
