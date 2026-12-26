@@ -32,6 +32,7 @@ import io.github.revocx35.kopyo.core.KopyoClient
 import io.github.revocx35.kopyo.core.Next
 import io.github.revocx35.kopyo.core.Say
 import io.github.revocx35.kopyo.core.Stream
+import io.github.revocx35.kopyo.core.SubDelay
 import io.github.revocx35.kopyo.core.Subtitle
 import io.github.revocx35.kopyo.core.textAt
 import io.github.revocx35.kopyo.data.AppGraph
@@ -46,6 +47,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * Plays one video after the other: the copy on this phone when there is one, else from the server.
@@ -68,7 +70,11 @@ class PlayerModel(private val context: Context, private val graph: AppGraph, pri
     var ratio by mutableStateOf(16 / 9f)
     var subtitles by mutableStateOf<List<Subtitle>>(emptyList())
     var subtitle by mutableStateOf<Subtitle?>(null)
-    var delayBy by mutableStateOf(0.0)
+    var delay by mutableStateOf(SubDelay())
+    var extras by mutableStateOf<Extras?>(null)
+    /** The language to fetch, and whether that is being asked right now. */
+    var wanted by mutableStateOf("en")
+    var asking by mutableStateOf(false)
     var audios by mutableStateOf<List<AudioTrack>>(emptyList())
     var audio by mutableStateOf<Int?>(null)
     var quality by mutableStateOf(0)
@@ -150,7 +156,7 @@ class PlayerModel(private val context: Context, private val graph: AppGraph, pri
         if (id == mediaId && error == null) return
         close()
         mediaId = id
-        error = null; loading = true; playing = true; over = false; offer = ""; cue = ""; cues = emptyList(); subtitle = null; delayBy = 0.0
+        error = null; loading = true; playing = true; over = false; offer = ""; cue = ""; cues = emptyList(); subtitle = null; delay = SubDelay(); extras = null; subtitles = emptyList(); picks++
         tries = 0; saved = 0.0; offset = 0.0; target = null; next = 0; markers = emptyMap(); skipped.clear(); audios = emptyList(); audio = null
         quality = if (graph.metered) graph.prefs.streamMobile else graph.prefs.streamWifi
         val here = graph.downloads.ready(id)
@@ -159,6 +165,8 @@ class PlayerModel(private val context: Context, private val graph: AppGraph, pri
     }
 
     private fun describe(x: Extras, name: String, year: Int?) {
+        extras = x
+        delays = x.delays.orEmpty()
         title = x.title
         below = if (x.kind == "show") listOf(Say.code(x.season, x.episode), name).filter { it.isNotEmpty() }.joinToString("  ·  ") else year?.toString().orEmpty()
         markers = x.markers.filterValues { it.size == 2 }
@@ -172,7 +180,9 @@ class PlayerModel(private val context: Context, private val graph: AppGraph, pri
         describe(x.copy(title = d.title), d.name, d.year)
         subtitles = withContext(Dispatchers.IO) { graph.downloads.subtitles(d) }
         // where it was left on another device, when that can be found out quickly
-        client?.takeIf { graph.me.value != null }?.let { c -> withTimeoutOrNull(2000) { withContext(Dispatchers.IO) { runCatching { graph.downloads.learn(c, d.key, who) } } } }
+        client?.takeIf { graph.me.value != null }?.let { c -> withTimeoutOrNull(2000) { withContext(Dispatchers.IO) { runCatching { graph.downloads.learn(c, d.key, who); graph.downloads.learnDelays(c, d) } } } }
+        withContext(Dispatchers.IO) { graph.downloads.extras(d) }?.let { delays = it.delays.orEmpty(); extras = extras?.copy(names = it.names) }
+        extras?.let { offerLanguage(it) }
         val start = graph.downloads.find(d.id)?.position ?: 0.0
         next = after(d, x.next)
         if (d.want.audio.isNotEmpty()) player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setPreferredAudioLanguage(d.want.audio).build()
@@ -201,6 +211,7 @@ class PlayerModel(private val context: Context, private val graph: AppGraph, pri
             val e = t?.episodes?.firstOrNull { it.season == x.season && it.episode == x.episode }
             describe(x, e?.name.orEmpty(), t?.year)
             subtitles = x.subtitles
+            offerLanguage(x)
             next = x.next?.media_id ?: 0
             val start = if (x.kind == "show") e?.position?.takeIf { !e.watched } else t?.position?.takeIf { !t.watched }
             begin(start ?: 0.0)
@@ -362,7 +373,7 @@ class PlayerModel(private val context: Context, private val graph: AppGraph, pri
         if (jumpTo == null) position = now()
         buffered = offset + player.bufferedPosition / 1000.0
         val p = position
-        cue = if (subtitle == null || target != null) "" else textAt(cues, p - delayBy)
+        cue = if (subtitle == null || target != null) "" else textAt(cues, p - delay.seconds)
         if (target == null && player.isPlaying) offers(p)
     }
 
@@ -427,7 +438,8 @@ class PlayerModel(private val context: Context, private val graph: AppGraph, pri
     fun pick(s: Subtitle?, quiet: Boolean = false) {
         subtitle = s
         cues = emptyList()
-        delayBy = 0.0
+        delay = delays[s?.lang] ?: SubDelay()
+        if (!quiet) picks++
         if (!quiet) graph.prefs.subtitles = s?.lang ?: "off"
         if (s == null) return
         val here = local
@@ -440,9 +452,97 @@ class PlayerModel(private val context: Context, private val graph: AppGraph, pri
         }
     }
 
+    private fun offerLanguage(x: Extras) {
+        wanted = (x.languages + java.util.Locale.getDefault().language + "en").firstOrNull { it in x.names && !here(it) } ?: x.names.keys.firstOrNull { !here(it) } ?: "en"
+    }
+
+    /** By language, for this video. */
+    private var delays = emptyMap<String, SubDelay>()
+    private var saving: Job? = null
+    private var unsaved: (() -> Unit)? = null
+
+    /** Show them [seconds] later, for this episode, its season or the show. The server keeps it. */
+    fun shift(seconds: Double, reach: String = delay.scope) {
+        val x = extras ?: return
+        val lang = subtitle?.lang ?: return
+        val d = SubDelay((seconds * 10).roundToInt().coerceIn(-6000, 6000) / 10.0, reach)
+        if (d.scope != delay.scope) keepDelay()                     // the last change was for something else
+        delay = d
+        delays = delays + (lang to d)
+        unsaved = { graph.delay(x, lang, d, who) }
+        saving?.cancel()
+        saving = scope.launch { delay(600); keepDelay() }      // several quick taps are one change
+    }
+
+    private fun keepDelay() { saving?.cancel(); unsaved?.also { unsaved = null }?.invoke() }
+
+    /** The viewer's own choices: a late find must not undo them. */
+    private var picks = 0
+    val online get() = local == null || graph.trouble.value == null && graph.me.value != null
+    fun here(lang: String) = subtitles.any { it.lang == lang && !it.forced }
+
+    /** For a show every season and episode, this one first. */
+    fun fetch() {
+        val x = extras ?: return
+        val c = client ?: return
+        val lang = wanted
+        val name = x.names[lang] ?: Say.language(lang)
+        val show = x.kind == "show"
+        val missing = !here(lang)
+        asking = true
+        scope.launch {
+            try {
+                val a = c.fetchSubtitles(x.key, lang, x.media_id)
+                val others = a.queued - if (missing) 1 else 0
+                note = if (a.queued <= 0) "$name is already there" + if (show) " for every episode" else ""
+                    else if (!show || local != null) "Looking for $name subtitles"
+                    else "Looking for $name subtitles for " + if (!missing) Say.plural(others, "episode") else "this episode" + if (others > 0) " and $others more" else ""
+                if (missing) lookFor(null, lang, name)
+            } catch (e: ApiException) { note = e.message ?: "" } finally { asking = false }
+        }
+    }
+
+    /** These are wrong or out of time: take the next best instead. */
+    fun another() {
+        val old = subtitle ?: return
+        val c = client ?: return
+        val id = mediaId
+        scope.launch {
+            try { c.otherSubtitles(id, old.ref); note = "Looking for another one"; lookFor(old, old.lang, extras?.names?.get(old.lang) ?: Say.language(old.lang)) }
+            catch (e: ApiException) { note = e.message ?: "" }
+        }
+    }
+
+    /** A fetched subtitle appears a few seconds later: look for it for a minute. */
+    private fun lookFor(old: Subtitle?, lang: String, name: String) {
+        val c = client ?: return
+        val id = mediaId
+        val chosen = picks
+        val known = subtitles.map { it.ref }.toSet()
+        scope.launch {
+            repeat(20) {
+                delay(3000)
+                if (mediaId != id) return@launch
+                val x = try { c.extras(id) } catch (_: ApiException) { null } ?: return@repeat
+                val new = x.subtitles.firstOrNull { it.lang == lang && it.ref !in known } ?: return@repeat
+                val here = local
+                if (here != null) try { withContext(Dispatchers.IO) { graph.downloads.keep(c, here, new) } } catch (_: ApiException) { return@repeat }
+                val all = if (here != null) withContext(Dispatchers.IO) { graph.downloads.subtitles(here) } else x.subtitles
+                if (mediaId != id) return@launch
+                subtitles = all
+                if (old != null) x.delays?.let { delays = it }      // the old one's delay went with it
+                note = "$name subtitles are here"
+                if (picks == chosen) pick(new)
+                return@launch
+            }
+            if (mediaId == id) note = "No ${if (old != null) "other " else ""}$name subtitles found" + if (extras?.kind == "show") " for this episode" else ""
+        }
+    }
+
     // -- the end -----------------------------------------------------------------------------------------------------
     private fun close() {
         save()
+        keepDelay()
         opening?.cancel()
         retry?.cancel()
         jumping?.cancel()

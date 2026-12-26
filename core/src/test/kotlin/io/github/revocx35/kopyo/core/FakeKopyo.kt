@@ -18,6 +18,8 @@ class FakeKopyo : AutoCloseable {
     val asked = mutableListOf<String>()
     val ranges = mutableListOf<String?>()
     val progress = mutableListOf<String>()
+    val delays = mutableListOf<String>()
+    var known = "{}"                                          // the delays the server tells
     var csrf = "token-1"
     var sent = film
     var cutAfter = 0                                          // break the next transfer after so many bytes
@@ -66,6 +68,7 @@ class FakeKopyo : AutoCloseable {
         if (r.method != "GET" && r.headers["X-CSRF-Token"] != csrf) return json("""{"detail":"Reload the page and try again."}""", 403).build()
         val id = path.split('/').getOrElse(3) { "" }
         return when {
+            path.endsWith("/delay") -> { delays += path.split('/')[3] + " " + body; json("""{"delays":{}}""") }
             path == "/api/progress" -> { progress += body; json("""{"watched":false}""") }
             path.endsWith("/offline") && path.startsWith("/api/media/") ->
                 json("""{"media_id":$id,"duration":100,"smaller":[{"height":720,"codec":"h264","size":2900000},{"height":480,"codec":"h264","size":900}],
@@ -94,7 +97,7 @@ class FakeKopyo : AutoCloseable {
                 b
             }
             path.contains("/subtitles/") -> json("""{"cues":[[1.0,2.5,"Hello"],[2.0,4,"there"]]}""")
-            path.startsWith("/api/media/") -> json("""{"media_id":$id,"now":5,"title":"X","duration":100,"languages":["tr"],"markers":{"credits":[90,99]},
+            path.startsWith("/api/media/") -> json("""{"media_id":$id,"now":5,"title":"X","duration":100,"languages":["tr"],"markers":{"credits":[90,99]},"key":"tt1","kind":"show","season":${if (id.toInt() > 20) 2 else 1},"episode":${id.toInt() % 10},"delays":$known,"names":{"tr":"Turkish"},
                 "subtitles":[{"ref":"s1","lang":"tr"},{"ref":"e3","lang":"fi"}]}""")
             path.startsWith("/api/img/") -> MockResponse.Builder().code(404)
             else -> json("""{"detail":"No such title."}""", 404)

@@ -151,11 +151,14 @@ class KopyoClient(val server: HttpUrl, val http: OkHttpClient) {
     // -- subtitles -----------------------------------------------------------------------------------------------
     suspend fun cues(mediaId: Int, ref: String): List<Cue> = cuesFrom(get<JsonObject>("/api/media/$mediaId/subtitles/$ref", slow = true))
     suspend fun subtitles(key: String): SubStatus = get("/api/titles/$key/subtitles")
-    suspend fun fetchSubtitles(key: String, lang: String, season: Int?, episode: Int?): SubStatus =
+    /** For a show always every season and episode, [first] (the file being watched) before the others. */
+    suspend fun fetchSubtitles(key: String, lang: String, first: Int = 0): SubStatus =
         send("POST", "/api/titles/$key/subtitles", buildJsonObject {
-            put("languages", JsonArray(listOf(JsonPrimitive(lang)))); season?.let { put("season", it) }; episode?.let { put("episode", it) }
+            put("languages", JsonArray(listOf(JsonPrimitive(lang)))); if (first != 0) put("first", first)
         }, serializer())
     suspend fun otherSubtitles(mediaId: Int, ref: String) = change("POST", "/api/media/$mediaId/subtitles/$ref/another")
+    suspend fun delay(mediaId: Int, lang: String, d: SubDelay) =
+        change("PUT", "/api/media/$mediaId/delay") { put("lang", lang); put("seconds", d.seconds); put("scope", d.scope) }
 
     // -- files for this phone ------------------------------------------------------------------------------------
     suspend fun offlineOptions(mediaId: Int): OfflineOptions = get("/api/media/$mediaId/offline")

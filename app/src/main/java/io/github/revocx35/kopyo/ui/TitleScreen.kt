@@ -167,7 +167,7 @@ fun TitleScreen(key: String, back: () -> Unit, open: (String) -> Unit, room: (Co
                         run { it.watched(t.key, e.season, e.episode, !e.watched) }
                     }
                 }
-                if (t.in_library && t.imdb.isNotEmpty()) item("subs") { Subtitles(t, cur.takeIf { t.isShow }) }
+                if (t.in_library && t.imdb.isNotEmpty()) item("subs") { Subtitles(t) }
                 if (t.cast.isNotEmpty() || t.director.isNotEmpty()) item("credits") {
                     Panel(Modifier.padding(horizontal = 18.dp, vertical = 8.dp)) {
                         Text("About", style = MaterialTheme.typography.titleMedium)
@@ -281,7 +281,7 @@ private fun Seasons(t: Title, close: () -> Unit, go: (List<Int>) -> Unit) {
 }
 
 @Composable
-private fun Subtitles(t: Title, season: Int?) {
+private fun Subtitles(t: Title) {
     val graph = LocalGraph.current
     val say = LocalSay.current
     val scope = rememberCoroutineScope()
@@ -305,9 +305,9 @@ private fun Subtitles(t: Title, season: Int?) {
             Choice(listOf("" to "Get another language") + s.names.toList().sortedBy { it.second }, "") { lang ->
                 if (lang.isNotEmpty()) scope.launch {
                     attempt(say) {
-                        val a = graph.client.value!!.fetchSubtitles(t.key, lang, season, null)
+                        val a = graph.client.value!!.fetchSubtitles(t.key, lang)
                         new = a
-                        say(if (a.queued > 0) "Looking for ${s.names[lang]} subtitles" else "${s.names[lang]} is already there")
+                        say(if (a.queued > 0) "Looking for ${s.names[lang]} subtitles" + (if (t.isShow) " for ${Say.plural(a.queued, "episode")}" else "") else "${s.names[lang]} is already there")
                     }
                 }
             }

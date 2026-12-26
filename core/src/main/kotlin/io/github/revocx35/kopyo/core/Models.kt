@@ -75,12 +75,19 @@ val KopyoJson = Json {
     val ref: String = "", val lang: String = "", val forced: Boolean = false, val hi: Boolean = false, val title: String = "", val source: String = "",
 )
 
+/** How many seconds later subtitles are shown, and for what: "episode", "season" or "show". */
+@Serializable data class SubDelay(val seconds: Double = 0.0, val scope: String = "episode")
+
 /** Everything the player shows around a video. */
 @Serializable data class Extras(
     val media_id: Int = 0, val now: Double = 0.0, val key: String = "", val title: String = "", val kind: String = "movie",
     val season: Int = 0, val episode: Int = 0, val duration: Double = 0.0, val subtitles: List<Subtitle> = emptyList(),
     val markers: Map<String, List<Double>> = emptyMap(), val next: Next? = null, val skip_mode: String = "button",
     val languages: List<String> = emptyList(),
+    /** By language. Null: the server is too old to keep them. */
+    val delays: Map<String, SubDelay>? = null,
+    /** The languages subtitles can be fetched in. */
+    val names: Map<String, String> = emptyMap(),
 )
 
 @Serializable data class AudioTrack(

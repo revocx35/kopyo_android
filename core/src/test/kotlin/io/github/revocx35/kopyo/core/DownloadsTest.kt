@@ -164,6 +164,42 @@ class DownloadsTest {
         assertEquals(0.0, only.position, 0.0)
     }
 
+    @Test fun `a delay counts for the episode, its season or the show, also without a connection`() = runBlocking {
+        val t = Title(key = "tt1", kind = "show", title = "X")
+        d.add(t, listOf(11 to 1, 12 to 1, 21 to 2).map { (id, s) -> Episode(season = s, episode = id % 10, media_id = id, duration = 100.0) }, Quality(480), "alex")
+        d.run(kopyo.client(), "alex", 10)
+        fun item(id: Int) = d.items.value.first { it.mediaId == id }
+        fun seen() = listOf(11, 12, 21).map { d.extras(item(it))!!.delays!!["tr"] }
+        val here = d.extras(item(11))!!
+        d.delay(here, "tr", SubDelay(1.5), "alex")
+        assertEquals(listOf(SubDelay(1.5), null, null), seen())
+        d.delay(here, "tr", SubDelay(-2.0, "season"), "alex")
+        d.delay(here, "tr", SubDelay(-3.0, "season"), "alex")                   // one change, told once
+        assertEquals(listOf(SubDelay(-3.0, "season"), SubDelay(-3.0, "season"), null), seen())
+        d.delay(here, "tr", SubDelay(4.0, "show"), "alex")
+        assertEquals(List(3) { SubDelay(4.0, "show") }, seen())
+        kopyo.down = true
+        try { d.flush(kopyo.client(), "alex"); fail() } catch (_: ApiException) { }
+        kopyo.down = false
+        kopyo.known = """{"tr":{"seconds":9,"scope":"show"}}"""
+        d = reopen()
+        d.learnDelays(kopyo.client(), item(12))                                 // the phone has news of its own
+        assertEquals(List(3) { SubDelay(4.0, "show") }, seen())
+        d.flush(kopyo.client(), "alex")
+        assertEquals(listOf("""11 {"lang":"tr","seconds":1.5,"scope":"episode"}""", """11 {"lang":"tr","seconds":-3.0,"scope":"season"}""", """11 {"lang":"tr","seconds":4.0,"scope":"show"}"""), kopyo.delays)
+        d.learnDelays(kopyo.client(), item(12))
+        assertEquals(SubDelay(9.0, "show"), seen()[1])
+    }
+
+    @Test fun `a subtitle fetched later joins the download`() = runBlocking {
+        d.add(film, emptyList(), Quality(), "alex")
+        d.run(kopyo.client(), "alex", 10)
+        val before = d.subtitles(only).size
+        d.keep(kopyo.client(), only, Subtitle("s9", "de", source = "net"))
+        assertEquals(before + 1, d.subtitles(only).size)
+        assertEquals("Hello", d.cues(only, "s9")!!.first().text)
+    }
+
     @Test fun `a damaged list does not cost the films`() {
         d.add(film, emptyList(), Quality(), "alex")
         run()

@@ -47,10 +47,14 @@ enum class DownloadState { Waiting, Converting, Fetching, Done, Paused, Failed }
 /** A place in a film that the server does not know yet. */
 @Serializable data class Seen(val mediaId: Int, val position: Double, val at: Double, val user: String)
 
+/** A subtitle delay that the server does not know yet. */
+@Serializable data class Delayed(val mediaId: Int, val key: String, val lang: String, val delay: SubDelay, val user: String)
+
 /** A job at the server that nobody needs any more. */
 @Serializable data class Drop(val job: String, val user: String)
 
 @Serializable private data class Shelf(val items: List<Download> = emptyList(), val seen: List<Seen> = emptyList(), val drops: List<Drop> = emptyList(),
+                                       val delays: List<Delayed> = emptyList(),
                                        val version: Int = 1)
 
 /** What to ask the server for: height 0 is the original. */
@@ -85,6 +89,7 @@ class Downloads(private val dir: File, private val space: () -> Long, private va
                 private val disk: Executor = Executor { it.run() }) {
     private val index = File(dir, "index.json")
     private val lock = Any()
+    private val files = Any()
     private var shelf = load()
     /** Whose downloads these are right now. The last one stays while nobody is signed in. */
     @Volatile var owner = ""
@@ -190,7 +195,7 @@ class Downloads(private val dir: File, private val space: () -> Long, private va
     /** Forget everything of an account. */
     suspend fun clear(user: String) {
         remove(shelf.items.filter { it.user == user }.map { it.id })
-        change { s -> s.copy(seen = s.seen.filterNot { it.user == user }, drops = s.drops.filterNot { it.user == user }) }
+        change { s -> s.copy(seen = s.seen.filterNot { it.user == user }, drops = s.drops.filterNot { it.user == user }, delays = s.delays.filterNot { it.user == user }) }
     }
 
     /** Forget what other accounts keep here. Their copies on the server go by themselves. */
@@ -225,6 +230,55 @@ class Downloads(private val dir: File, private val space: () -> Long, private va
             }
             change { x -> x.copy(seen = x.seen - s) }
         }
+        // in the order they were made: one for the show replaces those of its episodes
+        for (d in shelf.delays.filter { it.user == user }) {
+            try {
+                client.delay(d.mediaId, d.lang, d.delay)
+            } catch (e: ApiException) {
+                if (e.code !in setOf(404, 405, 422)) throw e        // the file is gone, or the server too old
+            }
+            change { x -> x.copy(delays = x.delays - d) }
+        }
+    }
+
+    // -- subtitle delays -----------------------------------------------------------------------------------------
+    /** Remember a delay for [x]: for the server ([flush]), and for every download it counts for. Reads and writes files. */
+    fun delay(x: Extras, lang: String, d: SubDelay, user: String) {
+        change { s ->
+            val same = { o: Delayed -> o.mediaId == x.media_id && o.lang == lang && o.user == user && o.delay.scope == d.scope }
+            s.copy(delays = s.delays.filterNot(same) + Delayed(x.media_id, x.key, lang, d, user))
+        }
+        shelf.items.filter { it.user == user && it.key == x.key && when (d.scope) {
+            "show" -> true
+            "season" -> it.season == x.season
+            else -> it.season == x.season && it.episode == x.episode
+        } }.forEach { i -> rewrite(i) { e -> e.copy(delays = e.delays.orEmpty() + (lang to d)) } }
+    }
+
+    /** Take over the delays the server knows, unless this phone has news of its own for that title. */
+    suspend fun learnDelays(client: KopyoClient, d: Download) {
+        val new = client.extras(d.mediaId)
+        val own = shelf.delays.any { it.user == d.user && it.key == d.key }
+        rewrite(d) { it.copy(delays = if (own) it.delays else new.delays ?: it.delays, names = new.names.ifEmpty { it.names }) }
+    }
+
+    /** Keep a subtitle that the server got after the film was downloaded. */
+    suspend fun keep(client: KopyoClient, d: Download, s: Subtitle) {
+        val cues = client.cues(d.mediaId, s.ref)
+        if (find(d.id) == null) return
+        try { File(folder(d), "sub-${safe(s.ref)}.json").writeText(KopyoJson.encodeToString(cues)) } catch (_: IOException) { return }
+        rewrite(d) { it.copy(subtitles = it.subtitles.filterNot { o -> o.ref == s.ref } + s) }
+    }
+
+    private fun rewrite(d: Download, f: (Extras) -> Extras) = synchronized(files) {
+        val was = extras(d) ?: return@synchronized
+        val x = f(was)
+        if (x == was) return@synchronized
+        try {
+            val tmp = File(folder(d), "extras.tmp")
+            tmp.writeText(KopyoJson.encodeToString(Extras.serializer(), x))
+            tmp.renameTo(File(folder(d), "extras.json"))
+        } catch (_: IOException) { }                                // a full phone: it counts until the player closes
     }
 
     /** What was watched elsewhere counts here too, unless this phone has news of its own. */

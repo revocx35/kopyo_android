@@ -1,0 +1,4 @@
+- Download subtitles inside the player, in any language. For a show this gets every season and episode, the one you watch first.
+- Subtitle delay in steps of 0.1 and 0.5 seconds, for this episode, the season or the whole show. It is remembered, on all your devices.
+- Wrong subtitles? Ask for others without leaving the player.
+- All of this also works for films kept on the phone, and a delay set without a connection is sent later.

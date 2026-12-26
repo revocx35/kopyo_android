@@ -9,9 +9,11 @@ import io.github.revocx35.kopyo.core.ApiException
 import io.github.revocx35.kopyo.core.Authentik
 import io.github.revocx35.kopyo.core.CookieStore
 import io.github.revocx35.kopyo.core.Downloads
+import io.github.revocx35.kopyo.core.Extras
 import io.github.revocx35.kopyo.core.KopyoClient
 import io.github.revocx35.kopyo.core.ServerAddress
 import io.github.revocx35.kopyo.core.SessionJar
+import io.github.revocx35.kopyo.core.SubDelay
 import io.github.revocx35.kopyo.core.User
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -154,6 +156,15 @@ class AppGraph(val context: Context) {
         if (owner != downloads.owner) return
         downloads.saw(mediaId, position, at, owner)
         scope.launch {
+            flush()
+        }
+    }
+
+    /** A subtitle delay, for the server and for what is on this phone. */
+    fun delay(x: Extras, lang: String, d: SubDelay, owner: String) {
+        if (owner != downloads.owner) return
+        scope.launch {
+            withContext(Dispatchers.IO) { downloads.delay(x, lang, d, owner) }
             flush()
         }
     }

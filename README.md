@@ -2,7 +2,7 @@
 
 The native Android app for [Kopyo](https://github.com/revocx35/kopyo), the streaming server you run yourself. Kotlin and Jetpack Compose, no web view.
 
-- **Watch**: Home, Movies, Shows and Discover, with subtitles (size and timing), sound tracks, quality, skip intro and credits, next episode, and a small window over other apps.
+- **Watch**: Home, Movies, Shows and Discover, with subtitles (download them in the player, size, delay per episode, season or show), sound tracks, quality, skip intro and credits, next episode, and a small window over other apps.
 - **Download**: a film, an episode or a season. Keep the original, or let your server make a smaller copy first: 1080p, 720p, 480p or 360p, and in H.265 when the server and the phone can. The sizes are shown before you choose.
 - **Without a connection**: downloads play with their subtitles, artwork and intro marks. Where you stopped is sent to the server later.
 - **Ask for titles**: add movies and seasons to the library and see how far they are.

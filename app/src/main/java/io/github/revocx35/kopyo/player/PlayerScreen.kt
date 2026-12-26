@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.activity.compose.BackHandler
 import io.github.revocx35.kopyo.core.Say
+import io.github.revocx35.kopyo.ui.Choice
 import io.github.revocx35.kopyo.ui.HEIGHTS
 import io.github.revocx35.kopyo.ui.Ico
 import io.github.revocx35.kopyo.ui.K
@@ -221,13 +222,40 @@ private fun SubMenu(m: PlayerModel) {
         Option(listOfNotNull(Say.language(s.lang), "forced".takeIf { s.forced }, "for the hard of hearing".takeIf { s.hi }).joinToString(", "),
             s.title.ifEmpty { mapOf("net" to "Downloaded", "file" to "File", "video" to "In the video")[s.source].orEmpty() }, m.subtitle?.ref == s.ref) { m.pick(s) }
     }
-    if (m.subtitles.isEmpty()) Text("There are none for this video. You can get some on its page.", Modifier.padding(10.dp), color = K.mut)
+    val x = m.extras
+    val fetching = x != null && m.online && x.key.startsWith("tt") && x.names.isNotEmpty()
+    if (m.subtitles.isEmpty()) Text(if (fetching) "There are none for this video yet." else "There are none for this video. You can get some on its page.", Modifier.padding(10.dp), color = K.mut)
+    if (m.subtitle?.source == "net" && m.local == null) Pill("Wrong subtitles? Get others", { m.another() }, quiet = true)
     if (m.subtitle != null) {
-        Head("Fit")
+        Head("Delay")
+        val d = m.delay
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            Nudge(m, -5); Nudge(m, -1)
+            Text((if (d.seconds > 0) "+" else "") + "${d.seconds} s".replace('-', '−'), Modifier.weight(1f).testTag("delay"), textAlign = TextAlign.Center, maxLines = 1)
+            Nudge(m, 1); Nudge(m, 5)
+        }
+        if (x?.kind == "show") {
+            Option("Only this episode", "", d.scope == "episode") { m.shift(d.seconds, "episode") }
+            Option(if (x.season > 0) "All of season ${x.season}" else "All specials", "", d.scope == "season") { m.shift(d.seconds, "season") }
+            Option("The whole show", "", d.scope == "show") { m.shift(d.seconds, "show") }
+        }
+        Head("Look")
         val s = size(m)
         Step("Size", "${Math.round(s * 100)}%", { subSize = (s - 0.1f).coerceAtLeast(0.5f); m.subtitleSize = subSize }, { subSize = (s + 0.1f).coerceAtMost(2.5f); m.subtitleSize = subSize })
-        Step("Timing", (if (m.delayBy > 0) "+" else "") + "${m.delayBy} s", { m.delayBy -= 0.5 }, { m.delayBy += 0.5 })
     }
+    if (fetching) {
+        Head("Download subtitles")
+        Choice(x.names.toList().sortedBy { it.second }, m.wanted) { m.wanted = it }
+        Pill(if (x.kind == "show") "Get for the whole show" else "Download", { m.fetch() }, Modifier.padding(top = 6.dp).fillMaxWidth(), icon = Ico.down, enabled = !m.asking)
+    }
+}
+
+/** [tenths] of a second later, or earlier below zero. */
+@Composable
+private fun Nudge(m: PlayerModel, tenths: Int) {
+    val by = kotlin.math.abs(tenths) / 10.0
+    Box(Modifier.padding(horizontal = 2.dp).size(52.dp, 48.dp).clip(RoundedCornerShape(12.dp)).background(K.surf2).clickable(role = Role.Button) { m.shift(m.delay.seconds + tenths / 10.0) }
+        .semantics { contentDescription = "Show subtitles $by seconds ${if (tenths < 0) "earlier" else "later"}" }, Alignment.Center) { Text((if (tenths < 0) "−" else "+") + by, maxLines = 1) }
 }
 
 @Composable

@@ -244,6 +244,8 @@ def main(apk):
     find("Only on Wi-Fi.*")
     if any(n.get("checkable") == "true" and n.get("checked") == "true" for n in nodes()):
         tap("Only on Wi-Fi.*")
+    if "--subtitles" in sys.argv:
+        return subtitles(api)
     if "--downloads" in sys.argv:
         return downloads(api, film)
     tap("Movies")
@@ -275,7 +277,54 @@ def main(apk):
     step("other quality, same place")
     shell("input", "keyevent", "KEYCODE_BACK")
 
+    subtitles(api)
     downloads(api, film)
+
+
+def subtitles(api):
+    """A delay for the whole show, and the download of another language, from inside the player."""
+    show = next(t for t in api("/api/library")["titles"] if t["kind"] == "show")
+    ids = [e["media_id"] for e in api(f"/api/titles/{show['key']}")["episodes"] if e.get("media_id")]
+    tap("Shows")
+    tap(show["title"] + ".*")
+    find("Episodes")
+    time.sleep(2)
+    tap("(Play|Continue).*")
+    plays()
+    controls()
+    tap("Subtitles")
+    tap("English")
+    before = api(f"/api/media/{ids[-1]}")["delays"].get("en", {}).get("seconds", 0)
+    tap("Show subtitles 0.5 seconds later")
+    tap("Show subtitles 0.1 seconds later")
+    shot("05-subtitles")
+    menu("The whole show")
+    end = time.time() + 10
+    while (d := api(f"/api/media/{ids[-1]}")["delays"].get("en", {})).get("scope") != "show" and time.time() < end:
+        time.sleep(0.5)
+    assert d == {"seconds": round(before + 0.6, 1), "scope": "show"}, f"the last episode has {d}"
+    step("a delay for the whole show")
+    menu("Get for the whole show")
+    end = time.time() + 15
+    while not any(x["total"] == len(ids) and x["lang"] != "en" for x in api(f"/api/titles/{show['key']}/subtitles")["languages"]) and time.time() < end:
+        shot("05-fetch")
+        time.sleep(0.5)
+    step("asked for subtitles")
+    shell("input", "keyevent", "KEYCODE_BACK")
+    shell("input", "keyevent", "KEYCODE_BACK")
+    time.sleep(1)
+    tap("Back") if look("Back") is not None else None
+
+
+def menu(text):
+    """Something in the player's menu at the right, which scrolls."""
+    w, h = size()
+    for _ in range(6):
+        if (n := look(text)) is not None and middle(n)[1] < h - 60:
+            return shell("input", "tap", *map(str, middle(n)))
+        shell("input", "swipe", str(int(w * 0.86)), str(int(h * 0.75)), str(int(w * 0.86)), str(int(h * 0.35)), "300")
+        time.sleep(0.6)
+    raise AssertionError(f"not in the menu: {text}")
 
 
 def downloads(api, film):
