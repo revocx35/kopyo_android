@@ -17,10 +17,12 @@ import io.github.revocx35.kopyo.core.SubDelay
 import io.github.revocx35.kopyo.core.User
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -163,11 +165,17 @@ class AppGraph(val context: Context) {
     /** A subtitle delay, for the server and for what is on this phone. */
     fun delay(x: Extras, lang: String, d: SubDelay, owner: String) {
         if (owner != downloads.owner) return
-        scope.launch {
+        val before = keeping
+        keeping = scope.launch {
+            before?.join()
             withContext(Dispatchers.IO) { downloads.delay(x, lang, d, owner) }
             flush()
         }
     }
+    private var keeping: Job? = null
+
+    /** Until the last delay is kept: the next episode asks for it at once. Not for long, the server may be away. */
+    suspend fun kept() { withTimeoutOrNull(2000) { keeping?.join() } }
 
     suspend fun flush() {
         val c = client.value ?: return

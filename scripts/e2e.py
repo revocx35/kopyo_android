@@ -235,6 +235,8 @@ def main(apk):
     api("/api/watched", {"key": film["key"], "watched": False})
     shell("svc", "wifi", "enable"), shell("svc", "data", "enable")
     shell("settings", "put", "secure", "immersive_mode_confirmations", "confirmed")
+    # Android's own parts are slow after booting, and their dialogs swallow what is typed. A hanging app still fails here.
+    shell("settings", "put", "global", "hide_error_dialogs", "1")
     adb("logcat", "-b", "crash", "-c", check=False)
     if "--signed-in" not in sys.argv:
         sign_in(apk)
@@ -287,7 +289,6 @@ def subtitles(api):
     ids = [e["media_id"] for e in api(f"/api/titles/{show['key']}")["episodes"] if e.get("media_id")]
     tap("Shows")
     tap(show["title"] + ".*")
-    find("Episodes")
     time.sleep(2)
     tap("(Play|Continue).*")
     plays()

@@ -90,6 +90,8 @@ class Downloads(private val dir: File, private val space: () -> Long, private va
     private val index = File(dir, "index.json")
     private val lock = Any()
     private val files = Any()
+    /** One at a time: a delay for the show must not arrive after a newer one for an episode. */
+    private val telling = Mutex()
     private var shelf = load()
     /** Whose downloads these are right now. The last one stays while nobody is signed in. */
     @Volatile var owner = ""
@@ -221,7 +223,7 @@ class Downloads(private val dir: File, private val space: () -> Long, private va
     fun pending(user: String) = shelf.seen.filter { it.user == user }
 
     /** Tell the server what it does not know yet. Throws when it can't be reached. */
-    suspend fun flush(client: KopyoClient, user: String) {
+    suspend fun flush(client: KopyoClient, user: String) = telling.withLock {
         for (s in pending(user)) {
             try {
                 client.progress(s.mediaId, s.position, s.at)

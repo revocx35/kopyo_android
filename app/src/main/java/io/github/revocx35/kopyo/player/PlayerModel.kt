@@ -161,7 +161,7 @@ class PlayerModel(private val context: Context, private val graph: AppGraph, pri
         quality = if (graph.metered) graph.prefs.streamMobile else graph.prefs.streamWifi
         val here = graph.downloads.ready(id)
         local = here
-        opening = scope.launch { if (here != null) fromPhone(here) else fromServer() }
+        opening = scope.launch { graph.kept(); if (here != null) fromPhone(here) else fromServer() }
     }
 
     private fun describe(x: Extras, name: String, year: Int?) {
@@ -460,13 +460,15 @@ class PlayerModel(private val context: Context, private val graph: AppGraph, pri
     private var delays = emptyMap<String, SubDelay>()
     private var saving: Job? = null
     private var unsaved: (() -> Unit)? = null
+    private var unsavedFor = ""
 
     /** Show them [seconds] later, for this episode, its season or the show. The server keeps it. */
     fun shift(seconds: Double, reach: String = delay.scope) {
         val x = extras ?: return
         val lang = subtitle?.lang ?: return
         val d = SubDelay((seconds * 10).roundToInt().coerceIn(-6000, 6000) / 10.0, reach)
-        if (d.scope != delay.scope) keepDelay()                     // the last change was for something else
+        if ("$lang ${d.scope}" != unsavedFor) keepDelay()            // the last change was for something else
+        unsavedFor = "$lang ${d.scope}"
         delay = d
         delays = delays + (lang to d)
         unsaved = { graph.delay(x, lang, d, who) }
@@ -489,6 +491,7 @@ class PlayerModel(private val context: Context, private val graph: AppGraph, pri
         val name = x.names[lang] ?: Say.language(lang)
         val show = x.kind == "show"
         val missing = !here(lang)
+        val look = search(null, lang, name)
         asking = true
         scope.launch {
             try {
@@ -497,7 +500,7 @@ class PlayerModel(private val context: Context, private val graph: AppGraph, pri
                 note = if (a.queued <= 0) "$name is already there" + if (show) " for every episode" else ""
                     else if (!show || local != null) "Looking for $name subtitles"
                     else "Looking for $name subtitles for " + if (!missing) Say.plural(others, "episode") else "this episode" + if (others > 0) " and $others more" else ""
-                if (missing) lookFor(null, lang, name)
+                if (missing) look()
             } catch (e: ApiException) { note = e.message ?: "" } finally { asking = false }
         }
     }
@@ -507,25 +510,30 @@ class PlayerModel(private val context: Context, private val graph: AppGraph, pri
         val old = subtitle ?: return
         val c = client ?: return
         val id = mediaId
+        val look = search(old, old.lang, extras?.names?.get(old.lang) ?: Say.language(old.lang))
         scope.launch {
-            try { c.otherSubtitles(id, old.ref); note = "Looking for another one"; lookFor(old, old.lang, extras?.names?.get(old.lang) ?: Say.language(old.lang)) }
+            try { c.otherSubtitles(id, old.ref); note = "Looking for another one"; look() }
             catch (e: ApiException) { note = e.message ?: "" }
         }
     }
 
-    /** A fetched subtitle appears a few seconds later: look for it for a minute. */
-    private fun lookFor(old: Subtitle?, lang: String, name: String) {
-        val c = client ?: return
+    /**
+     * A fetched subtitle appears a few seconds later: look for it for a minute. Made before anything is asked, because the
+     * viewer can choose something else, or go on to the next episode, while the server still answers.
+     */
+    private fun search(old: Subtitle?, lang: String, name: String): () -> Unit {
+        val c = client ?: return {}
+        val here = local
         val id = mediaId
         val chosen = picks
         val known = subtitles.map { it.ref }.toSet()
-        scope.launch {
+        return { scope.launch {
             repeat(20) {
                 delay(3000)
                 if (mediaId != id) return@launch
                 val x = try { c.extras(id) } catch (_: ApiException) { null } ?: return@repeat
                 val new = x.subtitles.firstOrNull { it.lang == lang && it.ref !in known } ?: return@repeat
-                val here = local
+                if (mediaId != id) return@launch
                 if (here != null) try { withContext(Dispatchers.IO) { graph.downloads.keep(c, here, new) } } catch (_: ApiException) { return@repeat }
                 val all = if (here != null) withContext(Dispatchers.IO) { graph.downloads.subtitles(here) } else x.subtitles
                 if (mediaId != id) return@launch
@@ -536,7 +544,7 @@ class PlayerModel(private val context: Context, private val graph: AppGraph, pri
                 return@launch
             }
             if (mediaId == id) note = "No ${if (old != null) "other " else ""}$name subtitles found" + if (extras?.kind == "show") " for this episode" else ""
-        }
+        } }
     }
 
     // -- the end -----------------------------------------------------------------------------------------------------

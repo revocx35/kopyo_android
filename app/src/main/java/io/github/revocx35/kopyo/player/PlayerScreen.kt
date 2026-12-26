@@ -227,13 +227,12 @@ private fun SubMenu(m: PlayerModel) {
     if (m.subtitles.isEmpty()) Text(if (fetching) "There are none for this video yet." else "There are none for this video. You can get some on its page.", Modifier.padding(10.dp), color = K.mut)
     if (m.subtitle?.source == "net" && m.local == null) Pill("Wrong subtitles? Get others", { m.another() }, quiet = true)
     if (m.subtitle != null) {
-        Head("Delay")
         val d = m.delay
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Nudge(m, -5); Nudge(m, -1)
-            Text((if (d.seconds > 0) "+" else "") + "${d.seconds} s".replace('-', '−'), Modifier.weight(1f).testTag("delay"), textAlign = TextAlign.Center, maxLines = 1)
-            Nudge(m, 1); Nudge(m, 5)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { Head("Delay") }
+            Text((if (d.seconds > 0) "+" else "") + "${d.seconds} s".replace('-', '−'), Modifier.padding(end = 10.dp).testTag("delay"), maxLines = 1)
         }
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) { listOf(-5, -1, 1, 5).forEach { Nudge(m, it, Modifier.weight(1f)) } }
         if (x?.kind == "show") {
             Option("Only this episode", "", d.scope == "episode") { m.shift(d.seconds, "episode") }
             Option(if (x.season > 0) "All of season ${x.season}" else "All specials", "", d.scope == "season") { m.shift(d.seconds, "season") }
@@ -252,9 +251,9 @@ private fun SubMenu(m: PlayerModel) {
 
 /** [tenths] of a second later, or earlier below zero. */
 @Composable
-private fun Nudge(m: PlayerModel, tenths: Int) {
+private fun Nudge(m: PlayerModel, tenths: Int, modifier: Modifier) {
     val by = kotlin.math.abs(tenths) / 10.0
-    Box(Modifier.padding(horizontal = 2.dp).size(52.dp, 48.dp).clip(RoundedCornerShape(12.dp)).background(K.surf2).clickable(role = Role.Button) { m.shift(m.delay.seconds + tenths / 10.0) }
+    Box(modifier.height(48.dp).clip(RoundedCornerShape(12.dp)).background(K.surf2).clickable(role = Role.Button) { m.shift(m.delay.seconds + tenths / 10.0) }
         .semantics { contentDescription = "Show subtitles $by seconds ${if (tenths < 0) "earlier" else "later"}" }, Alignment.Center) { Text((if (tenths < 0) "−" else "+") + by, maxLines = 1) }
 }
 
