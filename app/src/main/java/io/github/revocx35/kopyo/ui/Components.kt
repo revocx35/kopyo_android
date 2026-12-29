@@ -198,7 +198,7 @@ fun Poster(t: Title, onClick: () -> Unit, modifier: Modifier = Modifier, named: 
     val c = client()
     val going = t.request?.takeIf { it.state != "failed" && it.state != "done" }
     Column(modifier.clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Open", onClick = onClick).semantics(mergeDescendants = true) { contentDescription = t.title }) {
-        Picture(t, remember(t.imdb) { listOfNotNull(c?.art(t.imdb, "poster")) }, Modifier.fillMaxWidth().aspectRatio(2 / 3f)) {
+        Picture(t, remember(t.imdb, t.art_variant) { listOfNotNull(c?.art(t.imdb, "poster", t.art_variant)) }, Modifier.fillMaxWidth().aspectRatio(2 / 3f)) {
             Box(Modifier.fillMaxSize()) {
                 when {
                     going != null -> Tag(badge(going), Modifier.align(Alignment.TopEnd))
@@ -276,7 +276,7 @@ fun tone(url: String?): Color {
 @Composable
 fun Logo(t: Title, modifier: Modifier = Modifier, big: Boolean = true) {
     val context = LocalContext.current
-    val url = client()?.art(t.imdb, "logo")
+    val url = client()?.art(t.imdb, "logo", t.art_variant)
     val logo by produceState<Pair<ImageBitmap?, Boolean>>(null to false, url) {
         value = null to false
         value = (url?.let { bitmap(context, it, 800) }?.let { withContext(Dispatchers.Default) { letters(it) } }?.asImageBitmap()) to true

@@ -46,7 +46,7 @@ val KopyoJson = Json {
     val rating: String = "", val genres: List<String> = emptyList(), val overview: String = "", val runtime: Int = 0,
     val in_library: Boolean = false, val seen: Boolean = false, val newest: Double = 0.0, val shelves: List<String> = emptyList(),
     val next: Next? = null, val request: RequestBadge? = null, val cast: List<String> = emptyList(), val director: List<String> = emptyList(),
-    val episodes: List<Episode> = emptyList(), val watched: Boolean = false, val position: Double = 0.0,
+    val art_variant: String = "", val episodes: List<Episode> = emptyList(), val watched: Boolean = false, val position: Double = 0.0,
 ) {
     val isShow get() = kind == "show"
 }

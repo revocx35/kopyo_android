@@ -89,7 +89,11 @@ class KopyoClient(val server: HttpUrl, val http: OkHttpClient) {
     private val patient = http.newBuilder().readTimeout(5, TimeUnit.MINUTES).build()
 
     fun url(path: String): HttpUrl = server.resolve(path) ?: throw ApiException(UNKNOWN, "Bad address.")
-    fun art(imdb: String, what: String): String? = if (imdb.isEmpty()) null else url("/api/img/$imdb/$what").toString()
+    fun art(imdb: String, what: String, variant: String = ""): String? {
+        if (imdb.isEmpty()) return null
+        val image = url("/api/img/$imdb/$what")
+        return if (variant.isEmpty()) image.toString() else image.newBuilder().addQueryParameter("v", variant).build().toString()
+    }
     fun still(imdb: String, season: Int, episode: Int): String? = if (imdb.isEmpty()) null else url("/api/img/$imdb/$season/$episode").toString()
 
     // -- signing in ----------------------------------------------------------------------------------------------

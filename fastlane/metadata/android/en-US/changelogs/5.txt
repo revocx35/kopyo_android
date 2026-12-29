@@ -1,0 +1,1 @@
+- Posters and logos refresh when Kopyo has artwork in the original language, even if an English cover is already cached.

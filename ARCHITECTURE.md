@@ -7,6 +7,8 @@
 ```
 
 ## Decisions
+
+- **Native titles and artwork.** The server applies the admin’s country choices to titles. Optional `art_variant` separates localized posters and logos in the image cache. Older servers omit it.
 - **The browser's session.** The app signs in like the web page: `__Host-kopyo` cookie and `X-CSRF-Token`. The server needed no second kind of sign-in. `SessionJar` keeps that one cookie for that one server.
 - **The server converts, the phone only fetches.** Converting on a phone is slow and would need the big file first. `POST /api/offline` starts a job, the phone asks how far it is, fetches the finished file with ranges and deletes the job. The server keeps copies for three days at most and converts after live viewers.
 - **Downloads are plain Kotlin** (`core/Downloads.kt`): states Waiting, Converting, Fetching, Done, Paused, Failed, saved in `index.json` (written to a new file, then renamed, on a thread of its own). A finished download also has an `item.json`, so a damaged list costs no films. `DownloadWorker` only decides when it may run: WorkManager with a network condition, as a foreground service while Android allows it.

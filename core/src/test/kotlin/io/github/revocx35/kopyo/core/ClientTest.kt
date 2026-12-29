@@ -31,6 +31,19 @@ class ClientTest {
     private val kopyo = FakeKopyo()
     @After fun close() = kopyo.close()
 
+    @Test fun `native posters and logos do not reuse the English cache entry`() {
+        val c = kopyo.client()
+        val result = kotlinx.serialization.json.Json.decodeFromString<Found>(
+            """{"titles":[{"imdb":"tt8442644","title":"Organize İşler: Sazan Sarmalı","art_variant":"ab1234"},{"imdb":"tt8442644"}]}"""
+        )
+        val (native, legacy) = result.titles
+        for (kind in listOf("poster", "logo")) {
+            val path = "/api/img/tt8442644/$kind"
+            assertEquals(c.url(path).toString(), c.art(legacy.imdb, kind, legacy.art_variant))
+            assertEquals(c.url("$path?v=ab1234").toString(), c.art(native.imdb, kind, native.art_variant))
+        }
+    }
+
     private suspend fun code(f: suspend () -> Unit): Int = try { f(); fail("no error"); 0 } catch (e: ApiException) { e.code }
 
     @Test fun `signing in keeps only Kopyo's cookie`() = runBlocking {
