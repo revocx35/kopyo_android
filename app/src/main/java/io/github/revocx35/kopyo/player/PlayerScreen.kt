@@ -62,6 +62,15 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import io.github.revocx35.kopyo.data.CaptionStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -168,9 +177,15 @@ private fun Stage(m: PlayerModel, small: Boolean, modifier: Modifier, below: Dp,
         AndroidView({ SurfaceView(it).also { v -> m.player.setVideoSurfaceView(v) } }, Modifier.requiredSize(w, h))
 
         // Subtitles lie on the picture, above the controls when those are there.
-        if (m.cue.isNotEmpty()) Text(m.cue, Modifier.align(Alignment.BottomCenter).padding(horizontal = 40.dp).padding(bottom = if (small) 6.dp else below)
-            .background(Color(0x99000000), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 3.dp).testTag("cue"),
-            style = TextStyle(fontSize = (if (small) 9 else (21 * size(m)).toInt()).sp, textAlign = TextAlign.Center, lineHeight = (if (small) 11 else (27 * size(m)).toInt()).sp))
+        if (m.cue.isNotEmpty()) {
+            val a = m.captions
+            val place = when (a.position) {
+                "Top" -> Modifier.align(Alignment.TopCenter).padding(top = if (small) 6.dp else if (below > 28.dp) 80.dp else 20.dp)
+                "Middle" -> Modifier.align(Alignment.Center)
+                else -> Modifier.align(Alignment.BottomCenter).padding(bottom = if (small) 6.dp else below)
+            }
+            Caption(m.cue, a, small, place.padding(horizontal = if (small) 8.dp else 24.dp))
+        }
         if (small) return@BoxWithConstraints
         Box(Modifier.fillMaxSize().testTag("video").pointerInput(Unit) {
             detectTapGestures(onDoubleTap = {
@@ -184,8 +199,49 @@ private fun Stage(m: PlayerModel, small: Boolean, modifier: Modifier, below: Dp,
 
 private val SHADE_TOP = androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xB3000000), Color.Transparent))
 private val SHADE_BOTTOM = androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000)))
-private var subSize by mutableStateOf(0f)
-@Composable private fun size(m: PlayerModel): Float { if (subSize == 0f) subSize = m.subtitleSize; return subSize }
+private val colors = mapOf("White" to Color.White, "Black" to Color.Black, "Yellow" to Color.Yellow, "Cyan" to Color.Cyan,
+    "Green" to Color.Green, "Red" to Color.Red, "Blue" to Color.Blue, "Pink" to Color(0xFFFFA8D9))
+private val fonts = mapOf("Default" to FontFamily.Default, "Sans serif" to FontFamily.SansSerif,
+    "Serif" to FontFamily.Serif, "Monospace" to FontFamily.Monospace, "Cursive" to FontFamily.Cursive)
+
+@Composable
+private fun Caption(text: String, a: CaptionStyle, small: Boolean, modifier: Modifier) {
+    val size = ((if (small) 9 else 21) * a.size).sp
+    val edge = with(LocalDensity.current) { size.toPx() * 0.07f }
+    val style = TextStyle(fontSize = size, lineHeight = size * 1.3f, textAlign = TextAlign.Center,
+        fontFamily = fonts[a.font], fontWeight = if (a.bold) FontWeight.Bold else FontWeight.Normal,
+        fontStyle = if (a.italic) FontStyle.Italic else FontStyle.Normal,
+        shadow = if (a.shadow) Shadow(Color.Black, Offset(edge, edge), edge * 2) else null)
+    Box(modifier.background((colors[a.background] ?: Color.Black).copy(alpha = a.opacity / 100f), RoundedCornerShape(8.dp))
+        .padding(horizontal = 10.dp, vertical = 3.dp), Alignment.Center) {
+        if (a.outline) Text(text, Modifier.clearAndSetSemantics {}, color = Color.Black, style = style.copy(drawStyle = Stroke(edge * 2)))
+        Text(text, Modifier.testTag("cue"), color = colors[a.text] ?: Color.White, style = style)
+    }
+}
+
+@Composable
+private fun Appearance(m: PlayerModel) {
+    val a = m.captions
+    @Composable fun choose(label: String, options: Set<String>, value: String, change: (String) -> CaptionStyle) {
+        Row(Modifier.fillMaxWidth().padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, Modifier.weight(1f))
+            Choice(options.map { it to it }, value) { m.style(change(it)) }
+        }
+    }
+    fun resize(by: Float) = m.style(a.copy(size = (a.size + by).coerceIn(0.5f, 2.5f)))
+    fun fade(by: Int) = m.style(a.copy(opacity = (a.opacity + by).coerceIn(0, 100)))
+    Step("Size", "${Math.round(a.size * 100)}%", { resize(-0.1f) }, { resize(0.1f) })
+    choose("Font", fonts.keys, a.font) { a.copy(font = it) }
+    choose("Text color", colors.keys, a.text) { a.copy(text = it) }
+    choose("Background", colors.keys, a.background) { a.copy(background = it) }
+    Step("Opacity", "${a.opacity}%", { fade(-10) }, { fade(10) })
+    choose("Position", setOf("Bottom", "Middle", "Top"), a.position) { a.copy(position = it) }
+    Option("Bold", "", a.bold) { m.style(a.copy(bold = !a.bold)) }
+    Option("Italic", "", a.italic) { m.style(a.copy(italic = !a.italic)) }
+    Option("Outline", "", a.outline) { m.style(a.copy(outline = !a.outline)) }
+    Option("Shadow", "", a.shadow) { m.style(a.copy(shadow = !a.shadow)) }
+    Pill("Reset appearance", { m.style(CaptionStyle()) }, quiet = true)
+}
 
 /** The line of the slider, with what is loaded and where the intro and the credits are. */
 @Composable
@@ -239,8 +295,7 @@ private fun SubMenu(m: PlayerModel) {
             Option("The whole show", "", d.scope == "show") { m.shift(d.seconds, "show") }
         }
         Head("Look")
-        val s = size(m)
-        Step("Size", "${Math.round(s * 100)}%", { subSize = (s - 0.1f).coerceAtLeast(0.5f); m.subtitleSize = subSize }, { subSize = (s + 0.1f).coerceAtMost(2.5f); m.subtitleSize = subSize })
+        Appearance(m)
     }
     if (fetching) {
         Head("Download subtitles")

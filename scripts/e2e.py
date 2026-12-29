@@ -305,6 +305,12 @@ def subtitles(api):
         time.sleep(0.5)
     assert d == {"seconds": round(before + 0.6, 1), "scope": "show"}, f"the last episode has {d}"
     step("a delay for the whole show")
+    menu("Bold")
+    menu("Italic")
+    menu("Outline")
+    menu("Shadow")
+    menu("Reset appearance")
+    step("changed and reset subtitle appearance")
     menu("Get for the whole show")
     end = time.time() + 15
     while not any(x["total"] == len(ids) and x["lang"] != "en" for x in api(f"/api/titles/{show['key']}/subtitles")["languages"]) and time.time() < end:

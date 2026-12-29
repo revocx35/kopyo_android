@@ -54,6 +54,16 @@ class AppTest {
         start()
     }
 
+    @Test fun captionPreferences() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val prefs = io.github.revocx35.kopyo.data.Prefs(context)
+        val style = prefs.captions.copy(size = 1.5f, font = "Serif", text = "Yellow", background = "Blue",
+            opacity = 0, position = "Top", bold = true, italic = true, outline = true, shadow = true)
+        prefs.captions = style
+        assertEquals(style, io.github.revocx35.kopyo.data.Prefs(context).captions)
+        prefs.captions = io.github.revocx35.kopyo.data.CaptionStyle()
+    }
+
     @Before fun up() {
         WorkManagerTestInitHelper.initializeTestWorkManager(app, Configuration.Builder().build())
         web = server(cert)

@@ -12,7 +12,7 @@ Native client (Kotlin, Compose) for the Kopyo server, which is its own repo (`ko
 ## Commands
 ```bash
 export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
-./gradlew :core:test :app:testDebugUnitTest :app:lintDebug      # 33 tests
+./gradlew :core:test :app:testDebugUnitTest :app:lintDebug      # 34 tests
 ./gradlew :app:assembleRelease                                  # signed when keystore.properties exists
 ./gradlew --stop                                                # always before the emulator
 eval "$(scripts/dev-kopyo.sh up)"; scripts/emulator.sh start; python3 scripts/e2e.py; scripts/emulator.sh stop; scripts/dev-kopyo.sh down
@@ -24,6 +24,7 @@ On the dev host every heavy command runs as `flock /run/lock/heavy-jobs heavy <c
 - "Add to library" asks the server for a title, "Download" puts it on the phone. Never mix the two words.
 - Logic that can be tested without Android belongs in `core`.
 - A new API field gets a default value: old servers must not break the app.
+- Subtitle appearance lives in Prefs.captions. Keep the Look menu in step with the web and TV players.
 - Subtitle delays: `Downloads.delay` keeps them in every download they count for (`extras.json`) and in a list for the server, told in order by `flush`. The rules are the server's (kopyo/subs.py).
 - Only `graph.http` talks to Kopyo (API, pictures, video, downloads). It alone knows the pins, the session and authentik.
 - Update this file, ARCHITECTURE.md and the test count together with the change.

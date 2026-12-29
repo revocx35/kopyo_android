@@ -4,6 +4,12 @@ import android.content.Context
 import androidx.core.content.edit
 import io.github.revocx35.kopyo.core.Quality
 
+data class CaptionStyle(
+    val size: Float = 1f, val font: String = "Default", val text: String = "White", val background: String = "Black",
+    val opacity: Int = 60, val position: String = "Bottom", val bold: Boolean = false, val italic: Boolean = false,
+    val outline: Boolean = false, val shadow: Boolean = false,
+)
+
 /** Choices on this phone. Nothing secret: the session and the authentik sign-in are in [KeystoreBox]es. */
 class Prefs(context: Context) {
     private val sp = context.getSharedPreferences("kopyo", Context.MODE_PRIVATE)
@@ -30,7 +36,21 @@ class Prefs(context: Context) {
 
     /** Language of the last chosen subtitles, "off", or null when nobody chose yet. */
     var subtitles: String? get() = sp.getString("subs", null); set(v) = sp.edit { putString("subs", v) }
-    var subtitleSize: Float get() = sp.getFloat("sub_size", 1f); set(v) = sp.edit { putFloat("sub_size", v) }
+    var captions: CaptionStyle
+        get() {
+            val d = CaptionStyle()
+            return CaptionStyle(sp.getFloat("sub_size", d.size), sp.getString("sub_font", d.font)!!,
+                sp.getString("sub_text", d.text)!!, sp.getString("sub_bg", d.background)!!,
+                sp.getInt("sub_opacity", d.opacity), sp.getString("sub_position", d.position)!!,
+                sp.getBoolean("sub_bold", false), sp.getBoolean("sub_italic", false),
+                sp.getBoolean("sub_outline", false), sp.getBoolean("sub_shadow", false))
+        }
+        set(v) = sp.edit {
+            putFloat("sub_size", v.size); putString("sub_font", v.font); putString("sub_text", v.text)
+            putString("sub_bg", v.background); putInt("sub_opacity", v.opacity); putString("sub_position", v.position)
+            putBoolean("sub_bold", v.bold); putBoolean("sub_italic", v.italic)
+            putBoolean("sub_outline", v.outline); putBoolean("sub_shadow", v.shadow)
+        }
 
     fun forgetAccount() = sp.edit { remove("username"); remove("role"); remove("owner"); remove("subs") }
 }

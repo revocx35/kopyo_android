@@ -84,7 +84,12 @@ class PlayerModel(private val context: Context, private val graph: AppGraph, pri
     var markers by mutableStateOf<Map<String, List<Double>>>(emptyMap())
     var note by mutableStateOf("")                                  // said for a moment
 
-    var subtitleSize: Float get() = graph.prefs.subtitleSize; set(v) { graph.prefs.subtitleSize = v }
+    var captions by mutableStateOf(graph.prefs.captions)
+        private set
+    fun style(value: io.github.revocx35.kopyo.data.CaptionStyle) {
+        captions = value
+        graph.prefs.captions = value
+    }
 
     private var mediaId = 0
     private val who = graph.downloads.owner                         // a place counts for the one who began to watch
