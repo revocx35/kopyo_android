@@ -1,5 +1,6 @@
 package io.github.revocx35.kopyo.data
 
+import io.github.revocx35.kopyo.core.AdmNotices
 import android.content.Context
 import android.net.ConnectivityManager
 import android.os.StatFs
@@ -73,6 +74,8 @@ class AppGraph(val context: Context) {
 
     val client = MutableStateFlow<KopyoClient?>(null)
     /** Null: nobody is signed in. Kept while the server is away. */
+    // Shared by the main and player activities so switching screens does not repeat a toast.
+    val admNotices = AdmNotices()
     val me = MutableStateFlow<User?>(null)
     val serverVersion = MutableStateFlow("")
     /** Why the server can't be used right now, if so. */

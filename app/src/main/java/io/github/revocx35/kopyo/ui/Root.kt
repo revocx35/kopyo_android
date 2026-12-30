@@ -1,5 +1,11 @@
 package io.github.revocx35.kopyo.ui
 
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import io.github.revocx35.kopyo.core.Download
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.verticalScroll
@@ -81,6 +87,7 @@ fun NavHostController.tab(route: String) = navigate(route) {
 
 @Composable
 fun Root(graph: AppGraph, wantDownloads: MutableStateFlow<Boolean>) = KopyoTheme {
+    AdmToasts(graph)
     val snack = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     CompositionLocalProvider(LocalGraph provides graph, LocalSay provides { scope.launch { snack.currentSnackbarData?.dismiss(); snack.showSnackbar(it) } }) {
@@ -187,5 +194,28 @@ private fun Trouble(graph: AppGraph, e: ApiException, again: () -> Unit) {
     }
     if (signIn) client()?.let { c ->
         Door(ServerAddress.show(c.server), e, { signIn = false }) { signIn = false; again() }
+    }
+}
+
+@Composable
+fun AdmToasts(graph: AppGraph) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val context = LocalContext.current
+    val client by graph.client.collectAsStateWithLifecycle()
+    val user by graph.me.collectAsStateWithLifecycle()
+    LaunchedEffect(lifecycle, client, user) {
+        val api = client ?: return@LaunchedEffect
+        val viewer = user ?: return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                val updates = runCatching { api.admActivity() }.getOrNull()
+                if (updates != null && graph.client.value === api && graph.me.value == viewer) {
+                    graph.admNotices.next(api.server.toString(), viewer.id, updates)?.let {
+                        Toast.makeText(context, it, Toast.LENGTH_LONG).show()
+                    }
+                }
+                delay(6000)
+            }
+        }
     }
 }

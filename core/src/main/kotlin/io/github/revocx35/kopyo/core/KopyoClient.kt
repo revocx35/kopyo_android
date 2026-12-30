@@ -132,6 +132,7 @@ class KopyoClient(val server: HttpUrl, val http: OkHttpClient) {
         change("POST", "/api/progress") { put("media_id", mediaId); put("position", maxOf(0.0, position)); put("at", at) }
 
     // -- requests ------------------------------------------------------------------------------------------------
+    suspend fun admActivity(): List<AdmUpdate> = get("/api/adm/activity")
     suspend fun wishes(all: Boolean = false): List<Wish> = get<Wishes>("/api/requests" + if (all) "?all=true" else "").requests
     suspend fun wish(key: String, seasons: List<Int>?): Wish = send("POST", "/api/requests", buildJsonObject {
         put("key", key); seasons?.let { put("seasons", JsonArray(it.map(::JsonPrimitive))) }

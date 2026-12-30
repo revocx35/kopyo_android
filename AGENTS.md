@@ -12,7 +12,7 @@ Native client (Kotlin, Compose) for the Kopyo server, which is its own repo (`ko
 ## Commands
 ```bash
 export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
-./gradlew :core:test :app:testDebugUnitTest :app:lintDebug      # 38 tests
+./gradlew :core:test :app:testDebugUnitTest :app:lintDebug      # 39 tests
 ./gradlew :app:assembleRelease                                  # signed when keystore.properties exists
 ./gradlew --stop                                                # always before the emulator
 eval "$(scripts/dev-kopyo.sh up)"; scripts/emulator.sh start; python3 scripts/e2e.py; scripts/emulator.sh stop; scripts/dev-kopyo.sh down
@@ -37,6 +37,7 @@ On the dev host every heavy command runs as `flock /run/lock/heavy-jobs heavy <c
 - Follow redirects in `graph.http`: a redirect is how authentik shows itself.
 
 ## Gotchas
+- AdmToasts runs in both activities while resumed. Keep the history in AppGraph so entering playback does not repeat a toast.
 - Include Title.art_variant in poster and logo URLs and Compose keys so a country change replaces cached artwork.
 - The player's clock is `offset + position`: the server starts a new stream at far seeks, and the stream looks "live" while it is still being made.
 - `Downloads.change` never throws and saves on another thread. Files are the truth: `load()` copes with a list that is a moment old.

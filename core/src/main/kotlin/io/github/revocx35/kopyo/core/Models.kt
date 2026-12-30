@@ -250,3 +250,5 @@ val KopyoJson = Json {
     val progress: Double = 0.0, val message: String = "", val summary: String = "", val error: String = "",
     val folder: String = "", val agent: String = "", val screen: String = "", val events: List<AdmJobEvent> = emptyList(),
 )
+
+@Serializable data class AdmUpdate(val id: String = "", val text: String = "", val finished: Boolean = false)

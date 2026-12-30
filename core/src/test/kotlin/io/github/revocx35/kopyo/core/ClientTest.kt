@@ -30,6 +30,17 @@ import org.junit.Test
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ClientTest {
+    @Test fun admToasts() {
+        val notices = AdmNotices()
+        val done = AdmUpdate("old", "Finished", true)
+        val job = AdmUpdate("current", "Searching")
+        val jobs = listOf(done, job)
+        assertEquals("Searching", notices.next("server", 1, jobs))
+        assertNull(notices.next("server", 1, jobs))
+        assertEquals("Finished", notices.next("server", 1, listOf(done.copy(id = job.id))))
+        assertNull(notices.next("server", 2, listOf(done)))
+    }
+
     private val kopyo = FakeKopyo()
     @After fun close() = kopyo.close()
 
