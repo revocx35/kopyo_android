@@ -27,6 +27,7 @@ import io.github.revocx35.kopyo.core.ApiException
 import io.github.revocx35.kopyo.core.AudioTrack
 import io.github.revocx35.kopyo.core.Cue
 import io.github.revocx35.kopyo.core.Download
+import io.github.revocx35.kopyo.core.DubJob
 import io.github.revocx35.kopyo.core.Extras
 import io.github.revocx35.kopyo.core.KopyoClient
 import io.github.revocx35.kopyo.core.Next
@@ -75,6 +76,9 @@ class PlayerModel(private val context: Context, private val graph: AppGraph, pri
     /** The language to fetch, and whether that is being asked right now. */
     var wanted by mutableStateOf("en")
     var asking by mutableStateOf(false)
+    var wantedDub by mutableStateOf("en")
+    var askingDub by mutableStateOf(false)
+    var dubsActive by mutableStateOf<List<DubJob>>(emptyList())
     var audios by mutableStateOf<List<AudioTrack>>(emptyList())
     var audio by mutableStateOf<Int?>(null)
     var quality by mutableStateOf(0)
@@ -106,6 +110,8 @@ class PlayerModel(private val context: Context, private val graph: AppGraph, pri
     private val skipped = mutableSetOf<String>()
     private var cues: List<Cue> = emptyList()
     private var opening: Job? = null
+    private var dubPoller: Job? = null
+    private var dubChosen = false
     private val client: KopyoClient? get() = graph.client.value
 
     val player: ExoPlayer = ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true).setMediaCodecSelector { mime, secure, tunneling ->
@@ -161,7 +167,7 @@ class PlayerModel(private val context: Context, private val graph: AppGraph, pri
         if (id == mediaId && error == null) return
         close()
         mediaId = id
-        error = null; loading = true; playing = true; over = false; offer = ""; cue = ""; cues = emptyList(); subtitle = null; delay = SubDelay(); extras = null; subtitles = emptyList(); picks++
+        error = null; loading = true; playing = true; over = false; offer = ""; cue = ""; cues = emptyList(); subtitle = null; delay = SubDelay(); extras = null; subtitles = emptyList(); dubsActive = emptyList(); dubChosen = false; picks++
         tries = 0; saved = 0.0; offset = 0.0; target = null; next = 0; markers = emptyMap(); skipped.clear(); audios = emptyList(); audio = null
         quality = if (graph.metered) graph.prefs.streamMobile else graph.prefs.streamWifi
         val here = graph.downloads.ready(id)
@@ -172,6 +178,7 @@ class PlayerModel(private val context: Context, private val graph: AppGraph, pri
     private fun describe(x: Extras, name: String, year: Int?) {
         extras = x
         delays = x.delays.orEmpty()
+        dubsActive = x.dubs_active
         title = x.title
         below = if (x.kind == "show") listOf(Say.code(x.season, x.episode), name).filter { it.isNotEmpty() }.joinToString("  ·  ") else year?.toString().orEmpty()
         markers = x.markers.filterValues { it.size == 2 }
@@ -220,6 +227,7 @@ class PlayerModel(private val context: Context, private val graph: AppGraph, pri
             next = x.next?.media_id ?: 0
             val start = if (x.kind == "show") e?.position?.takeIf { !e.watched } else t?.position?.takeIf { !t.watched }
             begin(start ?: 0.0)
+            if (x.dubs_active.isNotEmpty()) ensureDubPolling()
             firstSubtitle(x.languages, stream?.audios?.firstOrNull { it.index == audio }?.lang.orEmpty())
         } catch (e: ApiException) { fail(e.message ?: "") }
     }
@@ -251,6 +259,7 @@ class PlayerModel(private val context: Context, private val graph: AppGraph, pri
         offset = s.offset
         audio = s.audio
         audios = s.audios
+        if (!dubChosen) extras?.let { offerDubLang(it) }
         val data = OkHttpDataSource.Factory(graph.http)
         val item = item(c.url(s.url).toString())
         val source = if (s.direct) ProgressiveMediaSource.Factory(data).createMediaSource(item) else HlsMediaSource.Factory(data).createMediaSource(item)
@@ -459,6 +468,8 @@ class PlayerModel(private val context: Context, private val graph: AppGraph, pri
 
     private fun offerLanguage(x: Extras) {
         wanted = (x.languages + java.util.Locale.getDefault().language + "en").firstOrNull { it in x.names && !here(it) } ?: x.names.keys.firstOrNull { !here(it) } ?: "en"
+        wantedDub = (x.languages + java.util.Locale.getDefault().language + "en").firstOrNull { it in x.names && audios.none { a -> a.lang == it } }
+            ?: x.names.keys.firstOrNull { audios.none { a -> a.lang == it } } ?: "en"
     }
 
     /** By language, for this video. */
@@ -552,11 +563,92 @@ class PlayerModel(private val context: Context, private val graph: AppGraph, pri
         } }
     }
 
+    /** Ask ADM to find and auto-sync a real dub for this movie or show. */
+    fun pickDubLang(lang: String) {
+        dubChosen = true
+        wantedDub = lang
+    }
+
+    fun refreshDubs() {
+        val c = client ?: return
+        val id = mediaId
+        if (id == 0 || local != null) return
+        scope.launch {
+            val d = try { c.mediaDubs(id) } catch (_: ApiException) { null } ?: return@launch
+            if (mediaId != id) return@launch
+            dubsActive = d.active
+            if (d.audios.isNotEmpty()) {
+                audios = d.audios
+                if (!dubChosen) extras?.let { offerDubLang(it) }
+            }
+            if (d.active.isNotEmpty()) ensureDubPolling()
+        }
+    }
+
+    private fun offerDubLang(x: Extras) {
+        wantedDub = (x.languages + java.util.Locale.getDefault().language + "en").firstOrNull { it in x.names && audios.none { a -> a.lang == it } }
+            ?: x.names.keys.firstOrNull { audios.none { a -> a.lang == it } } ?: "en"
+    }
+
+    fun fetchDub() {
+        val x = extras ?: return
+        val c = client ?: return
+        val lang = wantedDub
+        val name = x.names[lang] ?: Say.language(lang)
+        val show = x.kind == "show"
+        val existing = audios.firstOrNull { it.lang == lang }
+        if (existing != null) {
+            audio(existing.index)
+            if (!show) return
+        }
+        val id = mediaId
+        askingDub = true
+        scope.launch {
+            try {
+                val a = c.fetchDub(x.key, lang, x.media_id)
+                if (mediaId != id) return@launch
+                note = if (a.queued <= 0) "$name audio is already there" + if (show) " for every episode" else ""
+                    else if (!show) "Looking for $name dub"
+                    else "Looking for $name dub for ${Say.plural(a.queued, "episode")}"
+                if (a.queued > 0) {
+                    dubsActive = dubsActive.filterNot { it.lang == lang } + DubJob(a.id, lang, if (show) "show" else "episode", a.state.ifEmpty { "working" }, "Looking for $name dub")
+                    ensureDubPolling()
+                }
+            } catch (e: ApiException) { if (mediaId == id) note = e.message ?: "" } finally { askingDub = false }
+        }
+    }
+
+    private fun ensureDubPolling() {
+        val c = client ?: return
+        val id = mediaId
+        if (id == 0 || local != null || dubPoller?.isActive == true) return
+        dubPoller = scope.launch {
+            while (isActive && mediaId == id && dubsActive.isNotEmpty()) {
+                delay(10_000)
+                if (mediaId != id) return@launch
+                val known = audios.map { it.index }.toSet()
+                val prevActive = dubsActive.associateBy { it.lang }
+                val d = try { c.mediaDubs(id) } catch (_: ApiException) { null } ?: continue
+                if (mediaId != id) return@launch
+                dubsActive = d.active
+                if (d.audios.isNotEmpty()) audios = d.audios
+                d.audios.firstOrNull { it.index !in known && it.lang in prevActive }?.let {
+                    note = "${extras?.names?.get(it.lang) ?: Say.language(it.lang)} dub is ready"
+                }
+                prevActive.keys.firstOrNull { l -> d.active.none { it.lang == l } && d.audios.none { it.lang == l } }?.let { l ->
+                    note = "Could not get ${extras?.names?.get(l) ?: Say.language(l)} dub"
+                }
+            }
+        }
+    }
+
     // -- the end -----------------------------------------------------------------------------------------------------
     private fun close() {
         save()
         keepDelay()
         opening?.cancel()
+        dubPoller?.cancel()
+        dubPoller = null
         retry?.cancel()
         jumping?.cancel()
         jumpTo = null

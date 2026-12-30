@@ -176,4 +176,16 @@ class ClientTest {
         assertEquals("working", job.state)
         assertEquals("Started", job.events.single().text)
     }
+
+    @Test fun `dub endpoints round-trip`() = runBlocking {
+        kopyo.signedIn()
+        val c = kopyo.client()
+        val q = c.fetchDub("tt1", "tr", first = 1)
+        assertEquals(1, q.queued)
+        assertEquals("working", q.state)
+        val md = c.mediaDubs(1)
+        assertEquals(2, md.audios.size)
+        assertEquals("adm", md.audios.last().source)
+        assertEquals(-3, md.audios.last().index)
+    }
 }

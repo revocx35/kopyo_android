@@ -18,6 +18,7 @@
 - **Places** (`saw`): every place carries the server's time of that moment, so an old place from a phone that was offline never beats a newer one from the television. The clock is read from the server's answers. Places wait on disk until the server took them.
 - **A local copy wins** over streaming, in every button that plays.
 - **Subtitle appearance** stays in phone preferences. Both streams and downloads draw plain text with the same Caption composable, including in the small window. Reset keeps language and timing.
+- **Dubs**: the player's Sound menu mirrors Subtitles, showing embedded tracks alongside server-synced sidecar dubs (`AudioTrack.source`) and letting online viewers request a dub via ADM (`POST /api/titles/{key}/dubs`, polled on `/api/media/{id}/dubs`).
 - **Streaming**: ExoPlayer on the server's HLS stream or the file itself. Small jumps stay inside what is loaded, others ask the server for a new stream. The rules are the same as in the web page's `player.js`.
 - **Without the server** the app stays signed in with what it knows and opens on Downloads. With a lost session it asks to sign in, but downloads can still be watched.
 - **Sizes, not devices**: from 600 dp the tabs are at the side, from 720 dp a title has two halves, split on the bend when there is one. Half open on a table, the player puts the picture above the bend and the controls below. On a phone the player is always on its side, on a large screen it turns freely. `androidx.window` tells where the bend is.

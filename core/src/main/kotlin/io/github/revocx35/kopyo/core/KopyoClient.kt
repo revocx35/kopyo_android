@@ -164,6 +164,13 @@ class KopyoClient(val server: HttpUrl, val http: OkHttpClient) {
     suspend fun delay(mediaId: Int, lang: String, d: SubDelay) =
         change("PUT", "/api/media/$mediaId/delay") { put("lang", lang); put("seconds", d.seconds); put("scope", d.scope) }
 
+    // -- dubs ----------------------------------------------------------------------------------------------------
+    suspend fun fetchDub(key: String, lang: String, first: Int = 0): DubQueued =
+        send("POST", "/api/titles/$key/dubs", buildJsonObject {
+            put("lang", lang); if (first != 0) put("first", first)
+        }, serializer())
+    suspend fun mediaDubs(mediaId: Int): MediaDubs = get("/api/media/$mediaId/dubs")
+
     // -- files for this phone ------------------------------------------------------------------------------------
     suspend fun offlineOptions(mediaId: Int): OfflineOptions = get("/api/media/$mediaId/offline")
     suspend fun offlineJobs(): List<OfflineJob> = get<OfflineJobs>("/api/offline").jobs

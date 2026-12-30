@@ -65,14 +65,16 @@ data class Pick(val height: Int, val codec: String, val size: Long, val audio: I
  * original, or larger than the picture is, so the original or the next smaller one takes its place.
  */
 fun pick(o: OfflineOptions, want: Quality): Pick {
-    val track = o.audios.firstOrNull { want.audio.isNotEmpty() && it.lang == want.audio } ?: o.audios.firstOrNull { it.default } ?: o.audios.firstOrNull()
-    val original = Pick(0, "", o.original.size, track?.index)
+    val embedded = o.audios.filter { it.source == "video" }.ifEmpty { o.audios }
+    val embTrack = embedded.firstOrNull { want.audio.isNotEmpty() && it.lang == want.audio } ?: embedded.firstOrNull { it.default } ?: embedded.firstOrNull()
+    val anyTrack = o.audios.firstOrNull { want.audio.isNotEmpty() && it.lang == want.audio } ?: o.audios.firstOrNull { it.default } ?: o.audios.firstOrNull()
+    val original = Pick(0, "", o.original.size, embTrack?.index)
     if (want.height == 0) return original
     fun at(codec: String) = o.smaller.filter { it.codec == codec && it.height <= want.height }.maxByOrNull { it.height }
     val best = at(want.codec) ?: at("h264") ?: return original
-    // nothing at that height, and the original is no larger than that anyway
-    if (best.height < want.height && o.original.height <= want.height) return original
-    return Pick(best.height, best.codec, best.size, track?.index)
+    // nothing at that height, and the original is no larger than that anyway (unless an external dub was requested)
+    if (best.height < want.height && o.original.height <= want.height && anyTrack?.source == "video") return original
+    return Pick(best.height, best.codec, best.size, anyTrack?.index)
 }
 
 /**

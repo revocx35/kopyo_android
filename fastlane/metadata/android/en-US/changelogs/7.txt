@@ -1,0 +1,2 @@
+- Sound track menu now matches Subtitles: shows embedded tracks alongside auto-synced sidecar dubs and lets you request real dubs in any language when supported by the server.
+- Original phone downloads now restrict language choices to embedded tracks while smaller copies can include sidecar dubs.

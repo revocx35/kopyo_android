@@ -96,6 +96,8 @@ class FakeKopyo : AutoCloseable {
                 if (slow) b.throttleBody(200_000, 100, java.util.concurrent.TimeUnit.MILLISECONDS)
                 b
             }
+            path.startsWith("/api/titles/") && path.endsWith("/dubs") && r.method == "POST" -> json("""{"id":7,"state":"working","queued":1}""")
+            path.startsWith("/api/media/") && path.endsWith("/dubs") -> json("""{"audios":[{"index":1,"lang":"en","title":"","channels":2,"codec":"aac","source":"video"},{"index":-3,"lang":"tr","title":"Turkish","channels":6,"codec":"ac3","source":"adm"}],"active":[]}""")
             path.startsWith("/api/media/") && path.contains("/subtitles/") -> json("""{"cues":[[1.0,2.5,"Hello"],[2.0,4,"there"]]}""")
             path.startsWith("/api/media/") -> json("""{"media_id":$id,"now":5,"title":"X","duration":100,"languages":["tr"],"markers":{"credits":[90,99]},"key":"tt1","kind":"show","season":${if (id.toInt() > 20) 2 else 1},"episode":${id.toInt() % 10},"delays":$known,"names":{"tr":"Turkish"},
                 "subtitles":[{"ref":"s1","lang":"tr"},{"ref":"e3","lang":"fi"}]}""")

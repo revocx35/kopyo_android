@@ -109,7 +109,8 @@ private fun Options(o: OfflineOptions, scale: Double, several: Boolean, go: (Qua
     val codec = if (small && hasHevc) "hevc" else "h264"
     var lang by remember { mutableStateOf(o.audios.firstOrNull { it.lang.isNotEmpty() && it.lang == last.audio }?.lang.orEmpty()) }
     var height by remember { mutableStateOf(pick(o, last).height) }
-    val trouble = remember(o) { graph.caps.trouble(o.original, o.audios) }
+    val embedded = remember(o) { o.audios.filter { it.source == "video" }.ifEmpty { o.audios } }
+    val trouble = remember(o) { graph.caps.trouble(o.original, embedded) }
     val list = o.smaller.filter { it.codec == codec }
     fun about(n: Long) = (if (several) "about " else "") + Say.size((n * scale).toLong())
 
@@ -125,10 +126,12 @@ private fun Options(o: OfflineOptions, scale: Double, several: Boolean, go: (Qua
         list.forEach { line(it.height, "${it.height}p", it.size, when (it.height) { 1080 -> "Sharp on any phone"; 720 -> "Good on a phone"; 480 -> "Fine on a small screen"; else -> "Smallest" }) }
         if (o.smaller.isEmpty()) Text("Smaller copies would hardly save anything for this file.", Modifier.padding(12.dp), color = K.mut, style = MaterialTheme.typography.bodySmall)
         if (hasHevc && height > 0) Toggle("Use H.265", "About 40% smaller for the same picture", small, { small = it }, Modifier.padding(horizontal = 12.dp))
-        val langs = o.audios.filter { it.lang.isNotEmpty() }.distinctBy { it.lang }
+        val pool = if (height == 0) embedded else o.audios
+        val langs = pool.filter { it.lang.isNotEmpty() }.distinctBy { it.lang }
         if (langs.size > 1) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Column { Text("Sound"); Text(if (height == 0) "The original keeps every language" else "A smaller copy has one language", color = K.mut, style = MaterialTheme.typography.bodySmall) }
-            Choice(langs.map { it.lang to Say.language(it.lang) }, lang.ifEmpty { (o.audios.firstOrNull { it.default } ?: o.audios.first()).lang }) { lang = it }
+            Column { Text("Sound"); Text(if (height == 0) "The original keeps embedded tracks" else "A smaller copy has one language", color = K.mut, style = MaterialTheme.typography.bodySmall) }
+            val chosen = if (langs.any { it.lang == lang }) lang else (pool.firstOrNull { it.default } ?: pool.first()).lang
+            Choice(langs.map { it.lang to Say.language(it.lang) }, chosen) { lang = it }
         }
         // the height can vanish when H.265 is switched off or on
         val h = if (height == 0 || list.any { it.height == height }) height else list.firstOrNull { it.height < height }?.height ?: 0

@@ -12,7 +12,7 @@ Native client (Kotlin, Compose) for the Kopyo server, which is its own repo (`ko
 ## Commands
 ```bash
 export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
-./gradlew :core:test :app:testDebugUnitTest :app:lintDebug      # 37 tests
+./gradlew :core:test :app:testDebugUnitTest :app:lintDebug      # 38 tests
 ./gradlew :app:assembleRelease                                  # signed when keystore.properties exists
 ./gradlew --stop                                                # always before the emulator
 eval "$(scripts/dev-kopyo.sh up)"; scripts/emulator.sh start; python3 scripts/e2e.py; scripts/emulator.sh stop; scripts/dev-kopyo.sh down

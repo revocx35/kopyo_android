@@ -123,7 +123,7 @@ fun PlayerScreen(m: PlayerModel, small: Boolean, bend: Fold?, leave: () -> Unit,
                             Text(m.below + if (m.local != null) (if (m.below.isEmpty()) "" else "  ·  ") + "On this phone" else "", color = K.mut, style = MaterialTheme.typography.bodySmall, maxLines = 1)
                         }
                         Round(Ico.cc, "Subtitles", { menu = "subs"; touch() })
-                        if (m.audios.size > 1) Round(Ico.sound, "Sound track", { menu = "sound"; touch() })
+                        if (m.audios.isNotEmpty() || (m.online && m.local == null && m.extras?.dubs_enabled == true)) Round(Ico.sound, "Sound track", { menu = "sound"; m.refreshDubs(); touch() })
                         if (m.local == null) Round(Ico.gear, "Quality", { menu = "quality"; touch() })
                         Round(Ico.fit, if (fill) "Show the whole picture" else "Fill the screen", { fill = !fill; touch() })
                         Round(Ico.pip, "Small window", shrink)
@@ -315,7 +315,22 @@ private fun Nudge(m: PlayerModel, tenths: Int, modifier: Modifier) {
 @Composable
 private fun SoundMenu(m: PlayerModel, close: () -> Unit) {
     Head("Sound")
-    m.audios.forEach { a -> Option(if (a.lang.isEmpty()) "Track ${a.index + 1}" else Say.language(a.lang), listOf(a.title, Say.channels(a.channels)).filter { it.isNotEmpty() }.joinToString(", "), a.index == m.audio) { m.audio(a.index); close() } }
+    val srcLabel = mapOf("video" to "In the video", "file" to "File", "adm" to "Dub")
+    m.audios.forEach { a ->
+        val label = if (a.lang.isEmpty()) (if (a.index < 0) "Dub" else "Track ${a.index + 1}") else Say.language(a.lang)
+        val note = listOf(a.title, Say.channels(a.channels), srcLabel[a.source].orEmpty()).filter { it.isNotEmpty() }.joinToString(", ")
+        Option(label, note, a.index == m.audio) { m.audio(a.index); close() }
+    }
+    if (m.audios.isEmpty()) Text("No sound track", Modifier.padding(10.dp), color = K.mut)
+    m.dubsActive.forEach { j ->
+        Text(j.note.ifEmpty { "Looking for ${Say.language(j.lang)} dub" }, Modifier.padding(horizontal = 10.dp, vertical = 4.dp), color = K.mut, style = MaterialTheme.typography.bodySmall)
+    }
+    val x = m.extras
+    if (x != null && m.online && m.local == null && x.dubs_enabled && x.names.isNotEmpty()) {
+        Head("Get dub")
+        Choice(x.names.toList().sortedBy { it.second }, m.wantedDub) { m.pickDubLang(it) }
+        Pill(if (x.kind == "show") "Get for the whole show" else "Get dub", { m.fetchDub(); close() }, Modifier.padding(top = 6.dp).fillMaxWidth(), icon = Ico.down, enabled = !m.askingDub)
+    }
 }
 
 @Composable

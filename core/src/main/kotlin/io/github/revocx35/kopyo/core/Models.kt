@@ -81,6 +81,9 @@ val KopyoJson = Json {
 /** How many seconds later subtitles are shown, and for what: "episode", "season" or "show". */
 @Serializable data class SubDelay(val seconds: Double = 0.0, val scope: String = "episode")
 
+/** An active ADM dub request for a video or show. */
+@Serializable data class DubJob(val id: Int = 0, val lang: String = "", val scope: String = "episode", val state: String = "", val note: String = "")
+
 /** Everything the player shows around a video. */
 @Serializable data class Extras(
     val media_id: Int = 0, val now: Double = 0.0, val key: String = "", val title: String = "", val kind: String = "movie",
@@ -89,13 +92,20 @@ val KopyoJson = Json {
     val languages: List<String> = emptyList(),
     /** By language. Null: the server is too old to keep them. */
     val delays: Map<String, SubDelay>? = null,
-    /** The languages subtitles can be fetched in. */
+    /** The languages subtitles and dubs can be fetched in. */
     val names: Map<String, String> = emptyMap(),
+    /** True on servers that support requesting dubs for this account. */
+    val dubs_enabled: Boolean = false,
+    val dubs_active: List<DubJob> = emptyList(),
 )
 
 @Serializable data class AudioTrack(
-    val index: Int = 0, val lang: String = "", val title: String = "", val channels: Int = 2, val codec: String = "", val default: Boolean = false,
+    val index: Int = 0, val lang: String = "", val title: String = "", val channels: Int = 2, val codec: String = "",
+    val default: Boolean = false, val source: String = "video",
 )
+
+@Serializable data class DubQueued(val id: Int = 0, val state: String = "", val queued: Int = 0)
+@Serializable data class MediaDubs(val audios: List<AudioTrack> = emptyList(), val active: List<DubJob> = emptyList())
 
 @Serializable data class Stream(
     val id: String = "", val mode: String = "", val offset: Double = 0.0, val duration: Double = 0.0, val url: String = "", val height: Int = 0,
