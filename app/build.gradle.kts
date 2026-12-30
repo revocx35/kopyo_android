@@ -21,8 +21,8 @@ android {
         applicationId = "io.github.revocx35.kopyo"
         minSdk = 26
         targetSdk = 37
-        versionCode = 8
-        versionName = "0.6.1"
+        versionCode = 9
+        versionName = "0.6.2"
         buildConfigField("String", "AUTHENTIK_CLIENT_ID", "\"kopyo-android\"")
     }
 

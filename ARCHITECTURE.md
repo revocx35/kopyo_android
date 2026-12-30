@@ -7,7 +7,7 @@
 ```
 
 ## Decisions
-- **ADM updates.** The resumed activity polls `/api/adm/activity` every six seconds while signed in. AdmNotices tracks the last toast per job across both activities and resets when the server or account changes. A missing endpoint on older servers is silent.
+- **ADM updates.** The resumed activity polls `/api/adm/activity` every six seconds while signed in. AdmNotices keeps a persistent banner for active jobs, rotates multiple jobs and shows new outcomes for one poll across both activities and resets when the server or account changes. A missing endpoint on older servers is silent.
 
 - **Native titles and artwork.** The server applies the admin’s country choices to titles. Optional `art_variant` separates localized posters and logos in the image cache. Older servers omit it.
 - **The browser's session.** The app signs in like the web page: `__Host-kopyo` cookie and `X-CSRF-Token`. The server needed no second kind of sign-in. `SessionJar` keeps that one cookie for that one server.

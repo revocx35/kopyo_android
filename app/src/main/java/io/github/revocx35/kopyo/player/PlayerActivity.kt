@@ -1,7 +1,13 @@
 package io.github.revocx35.kopyo.player
 
 import io.github.revocx35.kopyo.ui.fold
-import io.github.revocx35.kopyo.ui.AdmToasts
+import io.github.revocx35.kopyo.ui.AdmBanner
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import android.content.pm.ActivityInfo
 import android.app.PictureInPictureParams
 import android.content.Context
@@ -46,14 +52,16 @@ class PlayerActivity : ComponentActivity() {
         model.open(intent.getIntExtra(MEDIA, 0))
         setContent {
             KopyoTheme {
-                AdmToasts((application as KopyoApp).graph)
                 LaunchedEffect(model.playing, model.error) {
                     if (model.playing && model.error == null) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 }
                 LaunchedEffect(model.ratio, model.playing) { if (Build.VERSION.SDK_INT >= 31) setPictureInPictureParams(shape()) }
                 val bend = fold()
                 LaunchedEffect(bend?.halfOpen) { halfOpen = bend?.halfOpen == true; turn() }
-                PlayerScreen(model, small, bend, { finish() }, { shrink() })
+                Box(Modifier.fillMaxSize()) {
+                    PlayerScreen(model, small, bend, { finish() }, { shrink() })
+                    if (!small) AdmBanner((application as KopyoApp).graph, Modifier.align(Alignment.TopCenter).padding(top = 60.dp))
+                }
             }
         }
     }

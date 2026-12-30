@@ -68,6 +68,7 @@ class FoldTest {
                 val title = { n: Int -> """{"key":"tt$n","imdb":"tt$n","kind":"show","title":"Show $n","overview":"About $n","in_library":true}""" }
                 val body = when (request.url.encodedPath) {
                     "/api/session" -> """{"logged_in":true,"csrf":"t","server":"s","user":{"id":1,"username":"alex","role":"member"}}"""
+                    "/api/adm/activity" -> """[{"id":"dub","text":"ADM · Searching for Turkish dub · Film"}]"""
                     "/api/home" -> """{"continue":[],"rows":[],"featured":[${title(1)},${title(2)},${title(3)}]}"""
                     "/api/requests" -> """{"requests":[]}"""
                     "/api/titles/tt1" -> title(1).dropLast(1) + ""","episodes":[{"season":1,"episode":1,"name":"Pilot","here":true,"media_id":5}]}"""
@@ -111,6 +112,10 @@ class FoldTest {
     @Test @Config(qualifiers = "w841dp-h701dp") fun `opened, tabs are at the side and a title has two halves`() {
         home()
         ui.onNodeWithTag("side").assertExists()
+        ui.waitUntilAtLeastOneExists(hasTestTag("adm_status"), 15_000)
+        val status = ui.onNodeWithTag("adm_status").getBoundsInRoot()
+        assertTrue(status.top >= ui.onNodeWithText("kopyo").getBoundsInRoot().bottom)
+        assertTrue(status.left > ui.onNodeWithTag("side").getBoundsInRoot().right)
         assertTrue("the banner leaves room below", ui.onNodeWithTag("featured").getBoundsInRoot().bottom < 560.dp)
         ui.onNodeWithTag("featured").performClick()
         ui.waitUntilAtLeastOneExists(hasText("1. Pilot"), 15_000)

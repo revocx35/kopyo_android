@@ -74,7 +74,7 @@ class AppGraph(val context: Context) {
 
     val client = MutableStateFlow<KopyoClient?>(null)
     /** Null: nobody is signed in. Kept while the server is away. */
-    // Shared by the main and player activities so switching screens does not repeat a toast.
+    // Shared by the main and player activities so the active job stays visible.
     val admNotices = AdmNotices()
     val me = MutableStateFlow<User?>(null)
     val serverVersion = MutableStateFlow("")

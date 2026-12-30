@@ -37,7 +37,7 @@ On the dev host every heavy command runs as `flock /run/lock/heavy-jobs heavy <c
 - Follow redirects in `graph.http`: a redirect is how authentik shows itself.
 
 ## Gotchas
-- AdmToasts runs in both activities while resumed. Keep the history in AppGraph so entering playback does not repeat a toast.
+- AdmBanner runs in both activities while resumed. Keep the history in AppGraph so entering playback keeps the status visible.
 - Include Title.art_variant in poster and logo URLs and Compose keys so a country change replaces cached artwork.
 - The player's clock is `offset + position`: the server starts a new stream at far seeks, and the stream looks "live" while it is still being made.
 - `Downloads.change` never throws and saves on another thread. Files are the truth: `load()` copes with a list that is a moment old.

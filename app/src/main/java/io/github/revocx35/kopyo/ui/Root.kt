@@ -1,7 +1,9 @@
 package io.github.revocx35.kopyo.ui
 
-import android.widget.Toast
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -87,7 +89,6 @@ fun NavHostController.tab(route: String) = navigate(route) {
 
 @Composable
 fun Root(graph: AppGraph, wantDownloads: MutableStateFlow<Boolean>) = KopyoTheme {
-    AdmToasts(graph)
     val snack = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     CompositionLocalProvider(LocalGraph provides graph, LocalSay provides { scope.launch { snack.currentSnackbarData?.dismiss(); snack.showSnackbar(it) } }) {
@@ -157,6 +158,7 @@ private fun Main(graph: AppGraph, wantDownloads: MutableStateFlow<Boolean>) {
                         }
                     }
                 }
+                AdmBanner(graph, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 54.dp))
             }
             trouble?.let { Trouble(graph, it) { scope.launch { graph.refresh() } } }
             if (!side) Row(Modifier.fillMaxWidth().background(Color(0x66000000)).navigationBarsPadding().padding(vertical = 6.dp)) {
@@ -198,11 +200,13 @@ private fun Trouble(graph: AppGraph, e: ApiException, again: () -> Unit) {
 }
 
 @Composable
-fun AdmToasts(graph: AppGraph) {
+fun AdmBanner(graph: AppGraph, modifier: Modifier) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val context = LocalContext.current
     val client by graph.client.collectAsStateWithLifecycle()
     val user by graph.me.collectAsStateWithLifecycle()
+    var status by remember(client, user) {
+        mutableStateOf(graph.admNotices.active(client?.server.toString(), user?.id ?: -1))
+    }
     LaunchedEffect(lifecycle, client, user) {
         val api = client ?: return@LaunchedEffect
         val viewer = user ?: return@LaunchedEffect
@@ -210,12 +214,19 @@ fun AdmToasts(graph: AppGraph) {
             while (true) {
                 val updates = runCatching { api.admActivity() }.getOrNull()
                 if (updates != null && graph.client.value === api && graph.me.value == viewer) {
-                    graph.admNotices.next(api.server.toString(), viewer.id, updates)?.let {
-                        Toast.makeText(context, it, Toast.LENGTH_LONG).show()
-                    }
+                    status = graph.admNotices.next(api.server.toString(), viewer.id, updates)
                 }
                 delay(6000)
             }
         }
+    }
+    val text = status ?: return
+    Row(modifier.padding(horizontal = 16.dp).widthIn(max = 510.dp).clip(RoundedCornerShape(20.dp))
+        .background(K.deep.copy(alpha = .92f)).testTag("adm_status")
+        .semantics { liveRegion = LiveRegionMode.Polite }.padding(horizontal = 14.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(7.dp).background(K.ok, CircleShape))
+        Text(text, color = K.ink, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }

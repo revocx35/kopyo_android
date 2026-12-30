@@ -1,0 +1,1 @@
+ADM stays visible below the header while it searches, downloads and imports. Progress updates in place, including for dubs.

@@ -36,7 +36,8 @@ class ClientTest {
         val job = AdmUpdate("current", "Searching")
         val jobs = listOf(done, job)
         assertEquals("Searching", notices.next("server", 1, jobs))
-        assertNull(notices.next("server", 1, jobs))
+        assertEquals("Searching", notices.next("server", 1, jobs))
+        assertEquals("Downloading", notices.next("server", 1, listOf(job.copy(text = "Downloading"))))
         assertEquals("Finished", notices.next("server", 1, listOf(done.copy(id = job.id))))
         assertNull(notices.next("server", 2, listOf(done)))
     }
