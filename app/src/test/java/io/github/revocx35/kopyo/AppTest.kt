@@ -7,6 +7,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.Configuration
@@ -44,6 +45,7 @@ class AppTest {
     @get:Rule val ui = createComposeRule()
     private val cert = HeldCertificate.Builder().commonName("Kopyo").build()          // does not name the address
     private val asked = java.util.concurrent.CopyOnWriteArrayList<String>()
+    private var role = "member"
     private lateinit var web: MockWebServer
     private val app: KopyoApp = ApplicationProvider.getApplicationContext()
     private lateinit var graph: AppGraph
@@ -80,10 +82,17 @@ class AppTest {
             path == "/api/login" -> if ("right" in r.body?.utf8().orEmpty())
                 json("""{"ok":true}""").addHeader("Set-Cookie", "__Host-kopyo=abc; Path=/; Secure; HttpOnly; SameSite=strict").build()
                 else json("""{"detail":"Wrong username or password."}""", 401).build()
-            path == "/api/session" -> json(if (signedIn) """{"logged_in":true,"csrf":"t","server":"server-1","user":{"id":1,"username":"alex","role":"member"}}""" else """{"logged_in":false}""").build()
+            path == "/api/session" -> json(if (signedIn) """{"logged_in":true,"csrf":"t","server":"server-1","version":"1.2.3","user":{"id":1,"username":"alex","role":"$role"}}""" else """{"logged_in":false}""").build()
             !signedIn -> json("""{"detail":"Sign in first."}""", 401).build()
             path == "/api/home" -> json("""{"continue":[],"rows":[],"featured":[]}""").build()
             path == "/api/logout" -> json("""{"ok":true}""").build()
+            path == "/api/requests" -> json("""{"requests":[]}""").build()
+            path == "/api/admin/settings" -> json("""{"libraries":[{"kind":"movies","path":"/media/movies"}],"native":{"countries":["TR"],"token_set":false},"playback":{"gpu":"auto","max_transcodes":4,"offline_gb":10,"detect_intros":true,"skip_mode":"button"},"security":{"session_idle_days":14,"session_absolute_days":60},"countries":{"TR":"Turkey","US":"United States"},"languages":{"en":"English","tr":"Turkish"},"media_roots":["/media"]}""").build()
+            path == "/api/admin/library" -> json("""{"movies":7,"shows":2,"files":20,"bytes":12000000000,"scanning":false,"roots":["/media"],"unmatched":[]}""").build()
+            path == "/api/admin/playing" -> json("""{"sessions":[],"gpu":{"kind":"vaapi","name":"Intel GPU","tried":[]}}""").build()
+            path == "/api/admin/users" -> json("""{"users":[{"id":1,"username":"alex","role":"admin","disabled":false}]}""").build()
+            path == "/api/admin/subtitles" -> json("""{"languages":[{"lang":"en","total":7,"have":5,"working":0,"none":2}],"now":"","trouble":""}""").build()
+            path == "/api/admin/adm" -> json("""{"telerouter":{"url":"","token_set":false},"agent":{"adm_url":"https://kopyo.lan:8460","guidance":"","max_concurrent":2,"job_timeout_hours":12,"default_runner":"m1","telerouter_model":""},"machines":[{"id":"m1","name":"nas","host":"192.168.1.5","port":22,"username":"agent","host_key":"ssh-ed25519 AAAA","kind":"claude","agent":"Claude Code","enabled":true,"status":{"error":""}}],"runners":[{"id":"m1","name":"nas","agent":"Claude Code","label":"Claude Code on nas","models":["sonnet"],"problem":""}],"public_key":"ssh-ed25519 BBBB","problem":"","suggested_url":"https://kopyo.lan:8460"}""").build()
             else -> json("""{"detail":"Not Found"}""", 404).build()
         }
     }
@@ -162,5 +171,27 @@ class AppTest {
             assertEquals("", graph.downloads.owner)
             try { graph.client.value!!.home(); fail("still signed in") } catch (e: ApiException) { assertEquals(401, e.code) }
         }
+    }
+
+    @Test fun `admin opens Admin and ADM screens while members do not see Admin`() {
+        graph.connect(web.url("/"))
+        runBlocking { runCatching { graph.client.value!!.session() } }
+        graph.trust.pin(graph.trust.lastRejected!!.first())
+        graph.http.connectionPool.evictAll()
+        role = "admin"
+        runBlocking {
+            graph.client.value!!.login("alex", "right")
+            assertTrue(graph.refresh())
+        }
+        ui.setContent { Root(graph, MutableStateFlow(false)) }
+        ui.waitUntilAtLeastOneExists(hasTestTag("admin_btn"), 15_000)
+        ui.onNodeWithTag("admin_btn").performClick()
+        ui.waitUntilAtLeastOneExists(hasTestTag("admin_title"), 15_000)
+        see("/media/movies")
+        see("7 movies, 2 shows")
+        ui.waitUntilAtLeastOneExists(hasTestTag("adm_row"), 15_000)
+        ui.onNodeWithTag("adm_row").performScrollTo().performClick()
+        ui.waitUntilAtLeastOneExists(hasTestTag("adm_title"), 15_000)
+        see("Claude Code on agent@192.168.1.5")
     }
 }

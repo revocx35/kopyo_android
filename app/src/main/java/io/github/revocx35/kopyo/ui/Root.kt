@@ -134,14 +134,20 @@ private fun Main(graph: AppGraph, wantDownloads: MutableStateFlow<Boolean>) {
                     composable("shows") { deep = K.deep; WallScreen("show", open) }
                     composable("discover") { deep = K.deep; DiscoverScreen(open) }
                     composable("downloads") { deep = K.deep; Column(Modifier.statusBarsPadding()) { DownloadsScreen(open) } }
-                    composable("title/{key}") { TitleScreen(it.arguments?.getString("key").orEmpty(), { nav.popBackStack() }, open) { deep = it } }
-                    composable("account") { deep = K.deep; AccountScreen { nav.popBackStack() } }
+                    composable("title/{key}") { TitleScreen(it.arguments?.getString("key").orEmpty(), { nav.popBackStack() }, open, { nav.navigate("agents") }) { deep = it } }
+                    composable("account") { deep = K.deep; AccountScreen({ nav.navigate("admin") }) { nav.popBackStack() } }
+                    composable("admin") { deep = K.deep; AdminScreen(open, { nav.navigate("agents") }, { nav.navigate("account") }) { nav.popBackStack() } }
+                    composable("agents") { deep = K.deep; AgentsScreen { nav.popBackStack() } }
                 }
                 if (route == "home") Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 18.dp, end = 10.dp, top = 4.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                     Text("kopyo", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                    val name = graph.me.collectAsStateWithLifecycle().value?.username.orEmpty()
-                    Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { nav.navigate("account") }.semantics { contentDescription = "Your account" }, Alignment.Center) {
-                        Text(name.take(1).uppercase(), Modifier.clip(CircleShape).background(K.surf3).padding(horizontal = 13.dp, vertical = 7.dp), style = MaterialTheme.typography.titleMedium)
+                    val me = graph.me.collectAsStateWithLifecycle().value
+                    val name = me?.username.orEmpty()
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (me?.admin == true) Round(Ico.gear, "Admin", { nav.navigate("admin") }, Modifier.testTag("admin_btn"))
+                        Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { nav.navigate("account") }.semantics { contentDescription = "Your account" }, Alignment.Center) {
+                            Text(name.take(1).uppercase(), Modifier.clip(CircleShape).background(K.surf3).padding(horizontal = 13.dp, vertical = 7.dp), style = MaterialTheme.typography.titleMedium)
+                        }
                     }
                 }
             }

@@ -76,7 +76,7 @@ private fun today() = LocalDate.now().toString()
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun TitleScreen(key: String, back: () -> Unit, open: (String) -> Unit, room: (Color) -> Unit) {
+fun TitleScreen(key: String, back: () -> Unit, open: (String) -> Unit, openAgents: () -> Unit = {}, room: (Color) -> Unit) {
     val graph = LocalGraph.current
     val say = LocalSay.current
     val scope = rememberCoroutineScope()
@@ -142,7 +142,7 @@ fun TitleScreen(key: String, back: () -> Unit, open: (String) -> Unit, room: (Co
                                 Pill(if (seen) "Watched" else "Mark as watched", { run { it.watched(t.key, null, null, !seen) } }, icon = Ico.check, tint = if (seen) K.ok else null)
                             }
                         }
-                        (live ?: wish)?.let { w -> OnTheWay(w) { f -> run(f) } }
+                        (live ?: wish)?.let { w -> OnTheWay(w, admin, openAgents, { page.again() }) { f -> run(f) } }
                         if (t.overview.isNotEmpty()) Text(t.overview)
                     }
                 }
@@ -244,18 +244,25 @@ private fun EpisodeRow(t: Title, e: Episode, d: Download?, play: () -> Unit, sav
 }
 
 /** A title that is on its way into the library: where it is, and how to stop it. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun OnTheWay(w: Wish, run: (suspend (io.github.revocx35.kopyo.core.KopyoClient) -> Unit) -> Unit) {
+private fun OnTheWay(w: Wish, admin: Boolean, openAgents: () -> Unit, refresh: () -> Unit, run: (suspend (io.github.revocx35.kopyo.core.KopyoClient) -> Unit) -> Unit) {
     var sure by remember { mutableStateOf(false) }
+    var giveAdm by remember { mutableStateOf(false) }
     Panel {
         Text(when { !w.failed -> Say.state(w.state); else -> "This did not work" } + if (w.seasons.isNotEmpty()) ", season ${w.seasons.joinToString(", ")}" else "", style = MaterialTheme.typography.titleMedium)
         if (w.open) Bar(w.progress.toFloat())
         Text(Say.wish(w), color = if (w.failed) K.warn else K.mut)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (w.failed) { Pill("Try again", { run { it.retryWish(w.id) } }); Pill("Remove", { run { it.cancelWish(w.id) } }, quiet = true) }
-            else Pill("Cancel", { sure = true }, quiet = true)
+            else {
+                if (admin && w.state == "adm" && !w.direct) Pill("Take back from ADM", { run { it.adminTakeBackFromAdm(w.id) } })
+                if (admin && w.state in setOf("searching", "downloading", "importing")) Pill("Give to ADM", { giveAdm = true })
+                Pill("Cancel", { sure = true }, quiet = true)
+            }
         }
     }
+    if (giveAdm) GiveToAdmDialog(w, openAgents, { giveAdm = false }, refresh)
     if (sure) AlertDialog({ sure = false }, { Pill("Cancel it", { sure = false; run { it.cancelWish(w.id) } }, primary = true) },
         dismissButton = { Pill("Keep it", { sure = false }, quiet = true) }, title = { Text("Cancel ${w.title}?") }, text = { Text("The unfinished download on the server is removed.") })
 }

@@ -1,0 +1,3 @@
+- Admins can now manage Kopyo directly in the app: active downloads, playing now, library folders and unmatched titles, people, connections (Radarr, Sonarr, qBittorrent, Jellyfin), ADM handoff, native titles and artwork, subtitles, playback and server settings.
+- Added ADM settings for default agent and model, SSH machines with host key verification, and telerouter.
+- Admins can hand active requests to ADM or take them back from both the Admin screen and a title page.

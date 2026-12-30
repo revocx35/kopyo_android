@@ -36,7 +36,7 @@ import kotlinx.coroutines.launch
 val HEIGHTS = listOf(1080, 720, 480, 360)
 
 @Composable
-fun AccountScreen(back: () -> Unit) {
+fun AccountScreen(openAdmin: () -> Unit = {}, back: () -> Unit) {
     val graph = LocalGraph.current
     val say = LocalSay.current
     val context = LocalContext.current
@@ -56,6 +56,13 @@ fun AccountScreen(back: () -> Unit) {
             Text("${if (me?.admin == true) "Admin" else "Member"} on ${ServerAddress.show(server)}", color = K.mut)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Pill("Sign out", { leaving = true }, Modifier.testTag("signout")) }
         }
+        if (me?.admin == true) {
+            Panel {
+                Text("Server admin", style = MaterialTheme.typography.titleMedium)
+                Text("Downloads, library folders, people, connections, ADM and playback settings.", color = K.mut)
+                Pill("Open Admin", openAdmin, Modifier.testTag("open_admin"), Ico.gear)
+            }
+        }
         Panel {
             Text("Downloads", style = MaterialTheme.typography.titleMedium)
             Toggle("Only on Wi-Fi", "Downloads wait while you are on mobile data", wifi, { wifi = it; graph.prefs.wifiOnly = it; if (graph.downloads.hasWork) DownloadWorker.enqueue(graph, anew = true) })
@@ -68,7 +75,7 @@ fun AccountScreen(back: () -> Unit) {
         }
         Panel {
             Text("In the browser", style = MaterialTheme.typography.titleMedium)
-            Text(if (me?.admin == true) "Settings, people, connections, your password and two-step sign-in are on the web page." else "Your password and two-step sign-in are on the web page.", color = K.mut)
+            Text("Your password and two-step sign-in are on the web page.", color = K.mut)
             Pill("Open Kopyo in the browser", {
                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, server.toString().toUri())) }.onFailure { say("There is no browser on this phone.") }
             })

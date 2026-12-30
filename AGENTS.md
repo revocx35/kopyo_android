@@ -5,14 +5,14 @@ Native client (Kotlin, Compose) for the Kopyo server, which is its own repo (`ko
 ## Layout
 - `core/`: plain Kotlin, no Android. `KopyoClient.kt` (API, session), `Models.kt` (answers), `Downloads.kt` (the whole download logic and its shelf on disk), `ServerAddress.kt`, `Authentik.kt`, `Text.kt` (words and subtitle timing).
 - `app/src/main/java/.../data/`: `AppGraph.kt` (everything the app shares), `DownloadWorker.kt`, `ServerTrust.kt` (certificate pins), `KeystoreBox.kt`, `AuthentikSignIn.kt`, `Caps.kt` (what this phone can decode), `Prefs.kt`.
-- `ui/`: `Root.kt` (tabs, trouble line), one file per screen, `Fold.kt` (folding phones: `fold()`, `wide()`, `TwoPanes`), `Components.kt`, `Theme.kt` (colours, type, icons).
+- `ui/`: `Root.kt` (tabs, trouble line), one file per screen (`AdminScreen.kt`, `AdminDialogs.kt`, `AgentsScreen.kt` for Admin and ADM settings), `Fold.kt` (folding phones: `fold()`, `wide()`, `TwoPanes`), `Components.kt`, `Theme.kt` (colours, type, icons).
 - `player/`: `PlayerModel.kt` (clock, seeking, retries, subtitles), `PlayerScreen.kt`, `PlayerActivity.kt` (small window).
 - `scripts/`: `dev-kopyo.sh` (a real server with made-up videos), `emulator.sh`, `e2e.py`, `fold.py` (the same idea on a folding phone), `release.sh`.
 
 ## Commands
 ```bash
 export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
-./gradlew :core:test :app:testDebugUnitTest :app:lintDebug      # 35 tests
+./gradlew :core:test :app:testDebugUnitTest :app:lintDebug      # 37 tests
 ./gradlew :app:assembleRelease                                  # signed when keystore.properties exists
 ./gradlew --stop                                                # always before the emulator
 eval "$(scripts/dev-kopyo.sh up)"; scripts/emulator.sh start; python3 scripts/e2e.py; scripts/emulator.sh stop; scripts/dev-kopyo.sh down

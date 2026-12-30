@@ -74,6 +74,7 @@ class AppGraph(val context: Context) {
     val client = MutableStateFlow<KopyoClient?>(null)
     /** Null: nobody is signed in. Kept while the server is away. */
     val me = MutableStateFlow<User?>(null)
+    val serverVersion = MutableStateFlow("")
     /** Why the server can't be used right now, if so. */
     val trouble = MutableStateFlow<ApiException?>(null)
 
@@ -105,6 +106,7 @@ class AppGraph(val context: Context) {
             val s = c.session()
             if (client.value !== c) return false                // another server was chosen meanwhile
             trouble.value = null
+            serverVersion.value = s.version
             c.ahead?.let { if (abs(it - prefs.ahead) > 2) prefs.ahead = it }
             val u = s.user
             if (s.logged_in && u != null) {

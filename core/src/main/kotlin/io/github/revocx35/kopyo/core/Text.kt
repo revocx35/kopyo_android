@@ -57,4 +57,24 @@ object Say {
         val parts = listOf(if (w.state == "downloading" && w.speed > 0) speed(w.speed) else "", if (w.state == "downloading") left else "", w.note)
         return parts.filter { it.isNotEmpty() }.joinToString(". ").ifEmpty { state(w.state) }
     }
+
+    fun cap(s: String): String = s.replaceFirstChar { it.uppercase() }
+
+    fun seasons(seasons: List<Int>): String = when {
+        seasons.isEmpty() -> ""
+        seasons.size == 1 -> "Season ${seasons[0]}"
+        seasons.last() - seasons.first() == seasons.size - 1 -> "Seasons ${seasons.first()} to ${seasons.last()}"
+        else -> "Seasons ${seasons.joinToString(", ")}"
+    }
+
+    fun ago(epochSeconds: Double?, nowSeconds: Double = System.currentTimeMillis() / 1000.0): String {
+        if (epochSeconds == null || epochSeconds <= 0) return "never"
+        val d = max(0L, (nowSeconds - epochSeconds).toLong())
+        return when {
+            d < 60 -> "just now"
+            d < 3600 -> "${d / 60} min ago"
+            d < 86400 -> "${d / 3600} h ago"
+            else -> "${d / 86400} ${if (d / 86400 == 1L) "day" else "days"} ago"
+        }
+    }
 }

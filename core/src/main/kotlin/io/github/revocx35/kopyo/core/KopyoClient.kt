@@ -178,6 +178,45 @@ class KopyoClient(val server: HttpUrl, val http: OkHttpClient) {
 
     suspend fun bytes(path: String): ByteArray = raw(Request.Builder().url(url(path)).build(), http).use { r -> withContext(Dispatchers.IO) { r.body.bytes() } }
 
+    // -- admin ---------------------------------------------------------------------------------------------------
+    suspend fun adminSettings(): AdminSettings = get("/api/admin/settings")
+    suspend fun adminSaveSettings(section: String, body: JsonObject): AdminSettings = send("PUT", "/api/admin/settings/$section", body, serializer())
+    suspend fun adminSaveLibraries(libraries: List<LibraryFolder>): AdminSettings = send("PUT", "/api/admin/libraries", buildJsonObject {
+        put("libraries", JsonArray(libraries.map { buildJsonObject { put("kind", it.kind); put("path", it.path) } }))
+    }, serializer())
+    suspend fun adminLibrary(): AdminLibrary = get("/api/admin/library")
+    suspend fun adminScanLibrary() = change("POST", "/api/admin/library/scan")
+    suspend fun adminMatchTitle(titleId: Int, imdb: String) = change("POST", "/api/admin/library/match") { put("title_id", titleId); put("imdb", imdb) }
+    suspend fun adminFolders(path: String): FolderListing = get(url("/api/admin/folders").newBuilder().addQueryParameter("path", path).build())
+    suspend fun adminPlaying(): PlayingResponse = get("/api/admin/playing")
+    suspend fun adminUsers(): List<AdminUser> = get<AdminUsers>("/api/admin/users").users
+    suspend fun adminAddUser(username: String, password: String, role: String = "member"): AdminUser =
+        send("POST", "/api/admin/users", buildJsonObject { put("username", username.trim()); put("password", password); put("role", role) }, serializer())
+    suspend fun adminEditUser(id: Int, role: String? = null, disabled: Boolean? = null, password: String? = null): AdminUser =
+        send("PATCH", "/api/admin/users/$id", buildJsonObject {
+            role?.let { put("role", it) }; disabled?.let { put("disabled", it) }; password?.let { put("password", it) }
+        }, serializer())
+    suspend fun adminDeleteUser(id: Int) = change("DELETE", "/api/admin/users/$id")
+    suspend fun adminTestService(what: String): ServiceTest = send("POST", "/api/admin/test/$what", JsonObject(emptyMap()), serializer())
+    suspend fun adminJellyfin(): JellyfinInfo = get("/api/admin/jellyfin")
+    suspend fun adminLinkJellyfin(userId: Int, jellyfinUser: String) = change("PUT", "/api/admin/jellyfin/links/$userId") { put("jellyfin_user", jellyfinUser) }
+    suspend fun adminSubtitles(): AdminSubtitles = get("/api/admin/subtitles")
+    suspend fun adminFillSubtitles(): AdminSubtitles = send("POST", "/api/admin/subtitles/fill", JsonObject(emptyMap()), serializer())
+    suspend fun adminGiveToAdm(requestId: Int, runner: String, model: String): Wish =
+        send("POST", "/api/admin/requests/$requestId/adm", buildJsonObject { put("runner", runner); put("model", model) }, serializer())
+    suspend fun adminTakeBackFromAdm(requestId: Int): Wish = send("POST", "/api/admin/requests/$requestId/back", JsonObject(emptyMap()), serializer())
+
+    // -- adm -----------------------------------------------------------------------------------------------------
+    suspend fun adminAdm(): AdmState = get("/api/admin/adm")
+    suspend fun adminSaveAdm(body: JsonObject): AdmState = send("PUT", "/api/admin/adm", body, serializer())
+    suspend fun adminTestTelerouter(): ServiceTest = send("POST", "/api/admin/adm/test", JsonObject(emptyMap()), serializer())
+    suspend fun adminHostKey(host: String, port: Int): AdmHostKey = send("POST", "/api/admin/adm/hostkey", buildJsonObject { put("host", host); put("port", port) }, serializer())
+    suspend fun adminAddMachine(body: JsonObject): AdmState = send("POST", "/api/admin/adm/machines", body, serializer())
+    suspend fun adminEditMachine(id: String, body: JsonObject): AdmState = send("PUT", "/api/admin/adm/machines/$id", body, serializer())
+    suspend fun adminDeleteMachine(id: String): AdmState = send("DELETE", "/api/admin/adm/machines/$id", JsonObject(emptyMap()), serializer())
+    suspend fun adminTestMachine(id: String): AdmMachineTest = send("POST", "/api/admin/adm/machines/$id/test", JsonObject(emptyMap()), serializer(), slow = true)
+    suspend fun adminAdmJob(id: String): AdmJob = get("/api/admin/adm/jobs/$id")
+
     // -- the wire ------------------------------------------------------------------------------------------------
     private suspend inline fun <reified T> get(path: String, slow: Boolean = false): T = get(url(path), slow)
     private suspend inline fun <reified T> get(url: HttpUrl, slow: Boolean = false): T = decode(raw(Request.Builder().url(url).build(), if (slow) patient else http), serializer())

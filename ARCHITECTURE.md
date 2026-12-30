@@ -21,7 +21,7 @@
 - **Streaming**: ExoPlayer on the server's HLS stream or the file itself. Small jumps stay inside what is loaded, others ask the server for a new stream. The rules are the same as in the web page's `player.js`.
 - **Without the server** the app stays signed in with what it knows and opens on Downloads. With a lost session it asks to sign in, but downloads can still be watched.
 - **Sizes, not devices**: from 600 dp the tabs are at the side, from 720 dp a title has two halves, split on the bend when there is one. Half open on a table, the player puts the picture above the bend and the controls below. On a phone the player is always on its side, on a large screen it turns freely. `androidx.window` tells where the bend is.
-- Administration stays on the web page.
+- **Administration** is native for admin accounts (`AdminScreen`, `AdminDialogs`, `AgentsScreen`): downloads (with Give to ADM, Take back from ADM, and request/ADM job details), playing now, library folders and unmatched title matching, people, connections (Radarr, Sonarr, qBittorrent, Jellyfin user links, ADM machines and telerouter), ADM handoff, native titles and artwork, subtitles, playback, and server session settings. Two panes on wide screens, single column on phones. Password changes and two-step sign-in stay on the web page.
 
 ## Threat model
 | Threat | Answer |

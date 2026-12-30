@@ -102,4 +102,5 @@ object Ico {
     val pip = make("pip", box(3.0, 5.0, 18.0, 14.0, 3.0), "M12.5 12h5v3.5h-5z", fill = setOf(1))
     val fit = make("fit", "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5")
     val eye = make("eye", "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z", dot(12.0, 12.0, 3.0))
+    val folder = make("folder", "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z")
 }

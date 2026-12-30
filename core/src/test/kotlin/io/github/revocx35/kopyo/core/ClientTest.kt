@@ -2,6 +2,8 @@ package io.github.revocx35.kopyo.core
 
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import okhttp3.Call
@@ -118,5 +120,60 @@ class ClientTest {
         assertEquals("1.4 GB", Say.size(1_350_000_000))
         assertEquals("Turkish", Say.language("tr"))
         assertEquals("", textAt(listOf(Cue(1.0, 2.0, "a")), 2.0))
+        assertEquals("Season 2", Say.seasons(listOf(2)))
+        assertEquals("Seasons 1 to 3", Say.seasons(listOf(1, 2, 3)))
+        assertEquals("Seasons 1, 3", Say.seasons(listOf(1, 3)))
+        assertEquals("never", Say.ago(null, 1000.0))
+        assertEquals("just now", Say.ago(980.0, 1000.0))
+        assertEquals("5 min ago", Say.ago(700.0, 1000.0))
+        assertEquals("2 h ago", Say.ago(2800.0, 10000.0))
+        assertEquals("3 days ago", Say.ago(1000.0, 1000.0 + 3 * 86400))
+    }
+
+    @Test fun `admin and ADM endpoints round-trip`() = runBlocking {
+        kopyo.signedIn()
+        val c = kopyo.client()
+        val cfg = c.adminSettings()
+        assertEquals(listOf("TR"), cfg.native.countries)
+        assertEquals("/media/movies", cfg.libraries.single().path)
+        val saved = c.adminSaveSettings("playback", buildJsonObject { put("gpu", "vaapi") })
+        assertEquals("vaapi", saved.playback.gpu)
+        assertEquals(1, c.adminSaveLibraries(listOf(LibraryFolder("movies", "/media/movies"))).libraries.size)
+        val lib = c.adminLibrary()
+        assertEquals(12, lib.movies)
+        assertEquals("Mystery", lib.unmatched.single().title)
+        c.adminScanLibrary()
+        c.adminMatchTitle(9, "tt1234567")
+        assertEquals(listOf("/media/movies", "/media/shows"), c.adminFolders("/media").folders)
+        val play = c.adminPlaying()
+        assertEquals("VAAPI", play.sessions.single().on)
+        assertEquals("Intel", play.gpu.name)
+        assertEquals("alex", c.adminUsers().single().username)
+        assertEquals("sam", c.adminAddUser("sam", "longpassword1").username)
+        assertEquals("admin", c.adminEditUser(2, role = "admin").role)
+        c.adminDeleteUser(2)
+        val test = c.adminTestService("radarr")
+        assertTrue(test.ok)
+        assertEquals("HD-1080p", test.profiles.single().name)
+        assertEquals("jf1", c.adminJellyfin().people.single().jellyfin_user)
+        c.adminLinkJellyfin(1, "jf1")
+        assertEquals(8, c.adminSubtitles().languages.single().have)
+        assertEquals("Film", c.adminFillSubtitles().now)
+        assertEquals("adm", c.adminGiveToAdm(5, "m1", "sonnet").state)
+        assertEquals("downloading", c.adminTakeBackFromAdm(5).state)
+
+        val adm = c.adminAdm()
+        assertEquals("nas", adm.machines.single().name)
+        assertEquals("Claude Code on nas", adm.runners.single().label)
+        assertEquals("1080p", c.adminSaveAdm(kotlinx.serialization.json.buildJsonObject {}).agent.guidance)
+        assertTrue(c.adminTestTelerouter().ok)
+        assertEquals("SHA256:abc", c.adminHostKey("192.168.1.5", 22).fingerprint)
+        assertEquals("box", c.adminAddMachine(kotlinx.serialization.json.buildJsonObject {}).machines.single().name)
+        assertTrue(c.adminTestMachine("m1").ok)
+        assertTrue(c.adminEditMachine("m1", kotlinx.serialization.json.buildJsonObject {}).machines.isEmpty())
+        assertTrue(c.adminDeleteMachine("m1").machines.isEmpty())
+        val job = c.adminAdmJob("j1")
+        assertEquals("working", job.state)
+        assertEquals("Started", job.events.single().text)
     }
 }

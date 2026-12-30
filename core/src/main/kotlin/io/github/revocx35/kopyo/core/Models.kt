@@ -61,10 +61,13 @@ val KopyoJson = Json {
 @Serializable data class Library(val titles: List<Title> = emptyList(), val shelves: Map<String, String> = emptyMap())
 @Serializable data class Found(val titles: List<Title> = emptyList(), val next: Int? = null, val genres: List<String> = emptyList())
 
+@Serializable data class RequestEvent(val at: Double = 0.0, val text: String = "")
+
 @Serializable data class Wish(
     val id: Int = 0, val kind: String = "movie", val key: String = "", val title: String = "", val year: Int? = null, val state: String = "",
     val progress: Double = 0.0, val speed: Double = 0.0, val eta: Double = 0.0, val note: String = "", val seasons: List<Int> = emptyList(),
-    val mine: Boolean = false, val manager: String = "", val direct: Boolean = false, val user: String = "",
+    val mine: Boolean = false, val manager: String = "", val direct: Boolean = false, val had_adm: Boolean = false, val user: String = "",
+    val created: Double = 0.0, val finished: Double? = null, val events: List<RequestEvent> = emptyList(), val jobs: List<String> = emptyList(),
 ) {
     val open get() = state !in setOf("done", "failed", "cancelled")
     val failed get() = state == "failed"
@@ -120,3 +123,120 @@ val KopyoJson = Json {
     val size: Long = 0, val error: String = "", val progress: Double = 0.0,
 )
 @Serializable data class OfflineJobs(val jobs: List<OfflineJob> = emptyList())
+
+// -- admin ----------------------------------------------------------------------------------------------------------
+@Serializable data class NativeSettings(val countries: List<String> = emptyList(), val token_set: Boolean = false)
+@Serializable data class LibraryFolder(val kind: String = "movies", val path: String = "")
+@Serializable data class ArrSettings(
+    val url: String = "", val api_key_set: Boolean = false, val quality_profile: Int = 0,
+    val root_folder: String = "", val remote_path: String = "", val local_path: String = "",
+)
+@Serializable data class QbitSettings(val url: String = "", val username: String = "", val password_set: Boolean = false)
+@Serializable data class JellyfinSettings(val url: String = "", val api_key_set: Boolean = false)
+@Serializable data class HandoffSettings(
+    val enabled: Boolean = true, val min_kbps: Int = 500, val slow_minutes: Int = 30,
+    val notfound_minutes: Int = 120, val give_back: Boolean = true, val keep_slow: Boolean = true,
+)
+@Serializable data class SubtitleSettings(
+    val languages: List<String> = listOf("en"), val auto: Boolean = true,
+    val beside_media: Boolean = false, val hearing_impaired: Boolean = false,
+)
+@Serializable data class PlaybackSettings(
+    val gpu: String = "auto", val max_transcodes: Int = 4, val offline_gb: Int = 10,
+    val detect_intros: Boolean = true, val skip_mode: String = "button",
+)
+@Serializable data class SecuritySettings(val session_idle_days: Int = 14, val session_absolute_days: Int = 60)
+
+@Serializable data class AdminSettings(
+    val native: NativeSettings = NativeSettings(),
+    val libraries: List<LibraryFolder> = emptyList(),
+    val radarr: ArrSettings = ArrSettings(),
+    val sonarr: ArrSettings = ArrSettings(),
+    val qbittorrent: QbitSettings = QbitSettings(),
+    val jellyfin: JellyfinSettings = JellyfinSettings(),
+    val handoff: HandoffSettings = HandoffSettings(),
+    val subtitles: SubtitleSettings = SubtitleSettings(),
+    val playback: PlaybackSettings = PlaybackSettings(),
+    val security: SecuritySettings = SecuritySettings(),
+    val countries: Map<String, String> = emptyMap(),
+    val languages: Map<String, String> = emptyMap(),
+    val media_roots: List<String> = emptyList(),
+)
+
+@Serializable data class ScanLast(val at: Double = 0.0)
+@Serializable data class UnmatchedTitle(val id: Int = 0, val title: String = "", val year: Int? = null, val kind: String = "movie", val folder: String = "")
+@Serializable data class AdminLibrary(
+    val movies: Int = 0, val shows: Int = 0, val files: Int = 0, val bytes: Long = 0L,
+    val scanning: Boolean = false, val last: ScanLast? = null, val roots: List<String> = emptyList(),
+    val unmatched: List<UnmatchedTitle> = emptyList(),
+)
+@Serializable data class FolderListing(val path: String = "", val folders: List<String> = emptyList())
+
+@Serializable data class PlayingSession(
+    val user: String = "", val title: String = "", val season: Int = 0, val episode: Int = 0, val kind: String = "movie",
+    val mode: String = "", val height: Int = 0, val on: String = "", val reason: String = "",
+    val position: Double = 0.0, val duration: Double = 0.0, val started: Double = 0.0,
+)
+@Serializable data class GpuInfo(val kind: String = "off", val name: String = "", val tried: List<String> = emptyList())
+@Serializable data class PlayingResponse(val sessions: List<PlayingSession> = emptyList(), val gpu: GpuInfo = GpuInfo())
+
+@Serializable data class AdminUser(
+    val id: Int = 0, val username: String = "", val role: String = "member",
+    val created: Double = 0.0, val last_seen: Double? = null, val disabled: Boolean = false, val totp_enabled: Boolean = false,
+)
+@Serializable data class AdminUsers(val users: List<AdminUser> = emptyList())
+
+@Serializable data class QualityProfile(val id: Int = 0, val name: String = "")
+@Serializable data class ServiceTest(
+    val ok: Boolean = false, val message: String = "", val version: String = "",
+    val profiles: List<QualityProfile> = emptyList(), val roots: List<String> = emptyList(),
+)
+
+@Serializable data class JellyfinUser(val id: String = "", val name: String = "")
+@Serializable data class JellyfinPerson(
+    val id: Int = 0, val username: String = "", val jellyfin_user: String = "", val jellyfin_name: String = "",
+    val at: Double = 0.0, val matched: Int = 0, val problem: String = "",
+)
+@Serializable data class JellyfinInfo(val jellyfin_users: List<JellyfinUser> = emptyList(), val people: List<JellyfinPerson> = emptyList())
+
+@Serializable data class AdminSubtitles(val languages: List<SubLanguage> = emptyList(), val now: String = "", val trouble: String = "")
+
+// -- adm ------------------------------------------------------------------------------------------------------------
+@Serializable data class AdmTelerouter(
+    val url: String = "", val token_set: Boolean = false, val ca_pem: String = "",
+    val machine: String = "", val folder: String = "~/kopyo-jobs",
+)
+@Serializable data class AdmAgent(
+    val adm_url: String = "", val guidance: String = "", val max_concurrent: Int = 2,
+    val job_timeout_hours: Double = 12.0, val default_runner: String = "telerouter", val telerouter_model: String = "",
+)
+@Serializable data class AdmMachineStatus(val error: String = "")
+@Serializable data class AdmMachine(
+    val id: String = "", val name: String = "", val host: String = "", val port: Int = 22, val username: String = "",
+    val host_key: String = "", val fingerprint: String = "", val kind: String = "claude", val agent: String = "",
+    val default_model: String = "", val models: List<String> = emptyList(), val available_models: List<String> = emptyList(),
+    val agent_default: String = "", val permission_mode: String = "auto", val codex_sandbox: String = "workspace-write",
+    val folder: String = "~/kopyo-jobs", val tunnel_port: Int = 0, val enabled: Boolean = true,
+    val status: AdmMachineStatus = AdmMachineStatus(),
+)
+@Serializable data class AdmRunner(
+    val id: String = "", val name: String = "", val agent: String = "", val agent_default: String = "",
+    val default_model: String = "", val label: String = "", val models: List<String> = emptyList(), val problem: String = "",
+)
+@Serializable data class AdmState(
+    val telerouter: AdmTelerouter = AdmTelerouter(),
+    val agent: AdmAgent = AdmAgent(),
+    val machines: List<AdmMachine> = emptyList(),
+    val runners: List<AdmRunner> = emptyList(),
+    val public_key: String = "",
+    val problem: String = "",
+    val suggested_url: String = "",
+)
+@Serializable data class AdmHostKey(val host_key: String = "", val fingerprint: String = "")
+@Serializable data class AdmMachineTest(val ok: Boolean = false, val message: String = "", val machine: AdmMachine? = null)
+@Serializable data class AdmJobEvent(val at: Double = 0.0, val kind: String = "", val text: String = "")
+@Serializable data class AdmJob(
+    val id: String = "", val title: String = "", val details: String = "", val state: String = "", val stage: String = "",
+    val progress: Double = 0.0, val message: String = "", val summary: String = "", val error: String = "",
+    val folder: String = "", val agent: String = "", val screen: String = "", val events: List<AdmJobEvent> = emptyList(),
+)
