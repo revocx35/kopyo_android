@@ -1,0 +1,1 @@
+ADM progress now fits on one line in the layout, clear of season controls and video.

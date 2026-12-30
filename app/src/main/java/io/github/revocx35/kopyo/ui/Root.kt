@@ -1,6 +1,6 @@
 package io.github.revocx35.kopyo.ui
 
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -130,11 +130,15 @@ private fun Main(graph: AppGraph, wantDownloads: MutableStateFlow<Boolean>) {
 
     val open: (String) -> Unit = { nav.navigate("title/$it") }
     val side = wide()
+    val activity = rememberAdmActivity(graph)
+    val reserve = activity != null && (route != "home" || !side)          // beside the logo there is only room on wide screens
     // Tabs come and go beside the pages, which keep their place when the phone is opened or closed.
     Row(Modifier.fillMaxSize().background(room).windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal))) {
         if (side) Column(Modifier.width(84.dp).fillMaxHeight().background(Color(0x40000000)).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).testTag("side"),
             Arrangement.spacedBy(6.dp, Alignment.CenterVertically)) { TABS.forEach { TabButton(it, route == it.route, items, Modifier.fillMaxWidth()) { nav.tab(it.route) } } }
-        Column(Modifier.weight(1f).then(if (side) Modifier.navigationBarsPadding() else Modifier)) {
+        Column(Modifier.weight(1f).then(if (side) Modifier.navigationBarsPadding() else Modifier)
+            .then(if (reserve) Modifier.statusBarsPadding() else Modifier)) {
+            if (reserve) AdmStatus(activity, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp))
             Box(Modifier.weight(1f)) {
                 NavHost(nav, "home", Modifier.fillMaxSize()) {
                     composable("home") { HomeScreen(open, { nav.tab(it) }) { deep = it } }
@@ -149,6 +153,7 @@ private fun Main(graph: AppGraph, wantDownloads: MutableStateFlow<Boolean>) {
                 }
                 if (route == "home") Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 18.dp, end = 10.dp, top = 4.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                     Text("kopyo", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    if (!reserve) AdmStatus(activity, Modifier.weight(1f).padding(horizontal = 12.dp))
                     val me = graph.me.collectAsStateWithLifecycle().value
                     val name = me?.username.orEmpty()
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -158,7 +163,6 @@ private fun Main(graph: AppGraph, wantDownloads: MutableStateFlow<Boolean>) {
                         }
                     }
                 }
-                AdmBanner(graph, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 54.dp))
             }
             trouble?.let { Trouble(graph, it) { scope.launch { graph.refresh() } } }
             if (!side) Row(Modifier.fillMaxWidth().background(Color(0x66000000)).navigationBarsPadding().padding(vertical = 6.dp)) {
@@ -200,7 +204,7 @@ private fun Trouble(graph: AppGraph, e: ApiException, again: () -> Unit) {
 }
 
 @Composable
-fun AdmBanner(graph: AppGraph, modifier: Modifier) {
+fun rememberAdmActivity(graph: AppGraph): String? {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val client by graph.client.collectAsStateWithLifecycle()
     val user by graph.me.collectAsStateWithLifecycle()
@@ -220,13 +224,17 @@ fun AdmBanner(graph: AppGraph, modifier: Modifier) {
             }
         }
     }
-    val text = status ?: return
-    Row(modifier.padding(horizontal = 16.dp).widthIn(max = 510.dp).clip(RoundedCornerShape(20.dp))
-        .background(K.deep.copy(alpha = .92f)).testTag("adm_status")
-        .semantics { liveRegion = LiveRegionMode.Polite }.padding(horizontal = 14.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(7.dp).background(K.ok, CircleShape))
-        Text(text, color = K.ink, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
-            maxLines = 2, overflow = TextOverflow.Ellipsis)
+    return status
+}
+
+@Composable
+fun AdmStatus(text: String?, modifier: Modifier = Modifier) {
+    if (text == null) return
+    Row(modifier.testTag("adm_status").semantics { liveRegion = LiveRegionMode.Polite },
+        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(5.dp).background(K.ok, CircleShape))
+        Text(text, color = K.ink.copy(alpha = .88f), style = MaterialTheme.typography.bodySmall,
+            fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

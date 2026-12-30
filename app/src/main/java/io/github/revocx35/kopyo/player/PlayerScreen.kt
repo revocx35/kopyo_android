@@ -44,6 +44,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import io.github.revocx35.kopyo.ui.AdmStatus
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -87,7 +88,7 @@ import io.github.revocx35.kopyo.ui.Round
 import kotlinx.coroutines.delay
 
 @Composable
-fun PlayerScreen(m: PlayerModel, small: Boolean, bend: Fold?, leave: () -> Unit, shrink: () -> Unit) {
+fun PlayerScreen(m: PlayerModel, small: Boolean, bend: Fold?, leave: () -> Unit, shrink: () -> Unit, activity: String?) {
     val table = bend?.takeIf { it.table && !small }?.bounds             // half open on a table: picture above, controls below
     var lit by remember { mutableStateOf(true) }
     val awake = lit || table != null
@@ -121,6 +122,7 @@ fun PlayerScreen(m: PlayerModel, small: Boolean, bend: Fold?, leave: () -> Unit,
                         Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
                             Text(m.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(m.below + if (m.local != null) (if (m.below.isEmpty()) "" else "  ·  ") + "On this phone" else "", color = K.mut, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                            AdmStatus(activity)
                         }
                         Round(Ico.cc, "Subtitles", { menu = "subs"; touch() })
                         if (m.audios.isNotEmpty() || (m.online && m.local == null && m.extras?.dubs_enabled == true)) Round(Ico.sound, "Sound track", { menu = "sound"; m.refreshDubs(); touch() })
