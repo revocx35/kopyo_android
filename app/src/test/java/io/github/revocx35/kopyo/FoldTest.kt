@@ -17,6 +17,9 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
@@ -69,7 +72,7 @@ class FoldTest {
                 val body = when (request.url.encodedPath) {
                     "/api/session" -> """{"logged_in":true,"csrf":"t","server":"s","user":{"id":1,"username":"alex","role":"member"}}"""
                     "/api/adm/activity" -> """[{"id":"dub","text":"ADM · Searching for Turkish dub · The Further Mis-Adventures of Cliff Booth"}]"""
-                    "/api/home" -> """{"continue":[],"rows":[],"featured":[${title(1)},${title(2)},${title(3)}]}"""
+                    "/api/home" -> """{"continue":[],"rows":[{"id":"a","name":"Comedy","titles":[${title(1)}]},{"id":"b","name":"Drama","titles":[${title(2)}]},{"id":"c","name":"Family","titles":[${title(3)}]}],"featured":[${title(1)},${title(2)},${title(3)}]}"""
                     "/api/requests" -> """{"requests":[]}"""
                     "/api/titles/tt1" -> title(1).dropLast(1) + ""","episodes":[{"season":1,"episode":1,"name":"Pilot","here":true,"media_id":5}]}"""
                     else -> return MockResponse.Builder().code(404).addHeader("Content-Type", "application/json").body("""{"detail":"Not Found"}""").build()
@@ -92,6 +95,18 @@ class FoldTest {
     private fun home() {
         ui.setContent { Root(graph, MutableStateFlow(false)) }
         ui.waitUntilAtLeastOneExists(hasTestTag("dots"), 15_000)
+    }
+
+    @Test @Config(qualifiers = "w841dp-h701dp") fun `home controls stay separate and fixed while shelves scroll`() {
+        home()
+        ui.waitUntilAtLeastOneExists(hasTestTag("adm_status"), 15_000)
+        val list = ui.onNodeWithTag("home_list")
+        val controls = listOf(ui.onNodeWithText("kopyo"), ui.onNodeWithTag("adm_status"), ui.onNodeWithContentDescription("Your account"))
+        val before = controls.map { it.assertIsDisplayed().getBoundsInRoot() }
+        assertTrue(before[0].right < before[1].left && before[1].right < before[2].left)
+        list.performScrollToIndex(1)
+        ui.onNodeWithText("Comedy").assertIsDisplayed()
+        assertEquals(before, controls.map { it.assertIsDisplayed().getBoundsInRoot() })
     }
 
     @Test @Config(qualifiers = "w411dp-h890dp") fun `the dots stay while the banner moves`() {

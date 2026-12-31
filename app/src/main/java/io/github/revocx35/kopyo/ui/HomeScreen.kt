@@ -109,7 +109,7 @@ private fun Rows(home: Home, way: List<Wish>, open: (String) -> Unit, tab: (Stri
     val known = remember(home) { (home.recent + home.rows.flatMap { it.titles } + home.featured + home.`continue`).associateBy { it.key } }
     val graph = LocalGraph.current
     var popular by remember { mutableStateOf<List<Title>?>(null) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 28.dp)) {
+    LazyColumn(Modifier.fillMaxSize().testTag("home_list"), contentPadding = PaddingValues(bottom = 28.dp)) {
         val top = home.featured.ifEmpty { home.recent.take(5) }.distinctBy { it.key }
         if (top.isNotEmpty()) item("top") { Featured(top, way, open, room) }
         else item("none") {

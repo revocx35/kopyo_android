@@ -7,6 +7,7 @@
 ```
 
 ## Decisions
+- **Home controls.** The logo, wide-screen ADM activity, admin button and account each have their own translucent background over the scrolling shelves. Narrow screens keep ADM in its own reserved space.
 - **ADM updates.** The resumed activity polls `/api/adm/activity` every six seconds while signed in. AdmNotices keeps a single line in the home header on wide screens, a reserved row above everything else, or the player controls, rotates multiple jobs and shows new outcomes for one poll across both activities and resets when the server or account changes. A missing endpoint on older servers is silent.
 
 - **Native titles and artwork.** The server applies the admin’s country choices to titles. Optional `art_variant` separates localized posters and logos in the image cache. Older servers omit it.

@@ -78,6 +78,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 private class Tab(val route: String, val name: String, val icon: ImageVector)
+private val HomeControl = Color(0xBF10151B)
 private val TABS = listOf(Tab("home", "Home", Ico.home), Tab("movies", "Movies", Ico.film), Tab("shows", "Shows", Ico.tv),
     Tab("discover", "Discover", Ico.compass), Tab("downloads", "Downloads", Ico.phone))
 
@@ -152,14 +153,20 @@ private fun Main(graph: AppGraph, wantDownloads: MutableStateFlow<Boolean>) {
                     composable("agents") { deep = K.deep; AgentsScreen { nav.popBackStack() } }
                 }
                 if (route == "home") Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 18.dp, end = 10.dp, top = 4.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    Text("kopyo", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                    if (!reserve) AdmStatus(activity, Modifier.weight(1f).padding(horizontal = 12.dp))
+                    Text("kopyo", Modifier.background(HomeControl, CircleShape).padding(horizontal = 14.dp, vertical = 4.dp), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    if (!reserve && activity != null) {
+                        Box(Modifier.weight(1f).padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                            Box(Modifier.background(HomeControl, CircleShape).padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                AdmStatus(activity)
+                            }
+                        }
+                    }
                     val me = graph.me.collectAsStateWithLifecycle().value
                     val name = me?.username.orEmpty()
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (me?.admin == true) Round(Ico.gear, "Admin", { nav.navigate("admin") }, Modifier.testTag("admin_btn"))
-                        Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { nav.navigate("account") }.semantics { contentDescription = "Your account" }, Alignment.Center) {
-                            Text(name.take(1).uppercase(), Modifier.clip(CircleShape).background(K.surf3).padding(horizontal = 13.dp, vertical = 7.dp), style = MaterialTheme.typography.titleMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (me?.admin == true) Round(Ico.gear, "Admin", { nav.navigate("admin") }, Modifier.background(HomeControl, CircleShape).testTag("admin_btn"))
+                        Box(Modifier.size(48.dp).clip(CircleShape).background(HomeControl).clickable(role = Role.Button) { nav.navigate("account") }.semantics { contentDescription = "Your account" }, Alignment.Center) {
+                            Text(name.take(1).uppercase(), style = MaterialTheme.typography.titleMedium)
                         }
                     }
                 }
