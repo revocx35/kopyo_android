@@ -37,7 +37,7 @@ On the dev host every heavy command runs as `flock /run/lock/heavy-jobs heavy <c
 - Follow redirects in `graph.http`: a redirect is how authentik shows itself.
 
 ## Gotchas
-- Keep Home controls pinned with separate translucent backgrounds. Wrap the ADM line only on wide Home so other screens and playback keep their compact layout.
+- Wide screens keep the logo, ADM activity, Admin and Account in the scrolling sidebar. Phones retain the Home overlay.
 - rememberAdmActivity runs in both activities while resumed. Keep the history in AppGraph so entering playback keeps the status in the controls.
 - Include Title.art_variant in poster and logo URLs and Compose keys so a country change replaces cached artwork.
 - The player's clock is `offset + position`: the server starts a new stream at far seeks, and the stream looks "live" while it is still being made.

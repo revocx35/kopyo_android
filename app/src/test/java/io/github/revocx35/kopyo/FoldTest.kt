@@ -103,7 +103,7 @@ class FoldTest {
         val list = ui.onNodeWithTag("home_list")
         val controls = listOf(ui.onNodeWithText("kopyo"), ui.onNodeWithTag("adm_status"), ui.onNodeWithContentDescription("Your account"))
         val before = controls.map { it.assertIsDisplayed().getBoundsInRoot() }
-        assertTrue(before[0].right < before[1].left && before[1].right < before[2].left)
+        assertTrue(before.all { it.right <= ui.onNodeWithTag("side").getBoundsInRoot().right })
         list.performScrollToIndex(1)
         ui.onNodeWithText("Comedy").assertIsDisplayed()
         assertEquals(before, controls.map { it.assertIsDisplayed().getBoundsInRoot() })
@@ -133,17 +133,17 @@ class FoldTest {
         ui.onNodeWithTag("side").assertExists()
         ui.waitUntilAtLeastOneExists(hasTestTag("adm_status"), 15_000)
         val status = ui.onNodeWithTag("adm_status").getBoundsInRoot()
-        assertTrue(status.left >= ui.onNodeWithText("kopyo").getBoundsInRoot().right)
-        assertTrue(status.bottom - status.top <= 20.dp)
-        assertTrue(status.left > ui.onNodeWithTag("side").getBoundsInRoot().right)
+        assertTrue(status.right <= ui.onNodeWithTag("side").getBoundsInRoot().right)
+        ui.onNodeWithTag("adm_status").performClick()
+        ui.onNodeWithText("ADM · Searching for Turkish dub · The Further Mis-Adventures of Cliff Booth").assertIsDisplayed()
+        ui.onNodeWithText("Close").performClick()
         assertTrue("the banner leaves room below", ui.onNodeWithTag("featured").getBoundsInRoot().bottom < 560.dp)
         ui.onNodeWithTag("featured").performClick()
         ui.waitUntilAtLeastOneExists(hasText("1. Pilot"), 15_000)
         val episodes = ui.onNodeWithTag("second").getBoundsInRoot()
         assertTrue(episodes.left > 400.dp)
         val line = ui.onNodeWithTag("adm_status").getBoundsInRoot()
-        assertTrue(line.bottom - line.top <= 26.dp)
-        assertTrue("ADM must be above the episode pane", line.bottom <= episodes.top)
+        assertTrue("ADM stays in the sidebar", line.right <= ui.onNodeWithTag("side").getBoundsInRoot().right)
     }
 
     @Test @Config(qualifiers = "w841dp-h701dp-mdpi") fun `the gap lies on the bend`() {

@@ -1,0 +1,1 @@
+On larger screens, the logo, ADM status, Admin and Account move into the sidebar. Tap ADM to read the full update.

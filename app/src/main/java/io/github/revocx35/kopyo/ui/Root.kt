@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -132,11 +133,22 @@ private fun Main(graph: AppGraph, wantDownloads: MutableStateFlow<Boolean>) {
     val open: (String) -> Unit = { nav.navigate("title/$it") }
     val side = wide()
     val activity = rememberAdmActivity(graph)
-    val reserve = activity != null && (route != "home" || !side)          // beside the logo there is only room on wide screens
-    // Tabs come and go beside the pages, which keep their place when the phone is opened or closed.
+    val reserve = activity != null && !side
     Row(Modifier.fillMaxSize().background(room).windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal))) {
-        if (side) Column(Modifier.width(84.dp).fillMaxHeight().background(Color(0x40000000)).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).testTag("side"),
-            Arrangement.spacedBy(6.dp, Alignment.CenterVertically)) { TABS.forEach { TabButton(it, route == it.route, items, Modifier.fillMaxWidth()) { nav.tab(it.route) } } }
+        if (side) Column(
+            Modifier.width(84.dp).fillMaxHeight().background(Color(0x40000000)).statusBarsPadding().navigationBarsPadding()
+                .testTag("side").verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
+            Arrangement.SpaceBetween, Alignment.CenterHorizontally
+        ) {
+            Text("kopyo", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1)
+            Column(Modifier.padding(vertical = 12.dp), Arrangement.spacedBy(6.dp)) {
+                TABS.forEach { TabButton(it, route == it.route, items, Modifier.fillMaxWidth()) { nav.tab(it.route) } }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (activity != null) SidebarActivity(activity)
+                AccountButtons(graph, nav)
+            }
+        }
         Column(Modifier.weight(1f).then(if (side) Modifier.navigationBarsPadding() else Modifier)
             .then(if (reserve) Modifier.statusBarsPadding() else Modifier)) {
             if (reserve) AdmStatus(activity, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp))
@@ -152,23 +164,13 @@ private fun Main(graph: AppGraph, wantDownloads: MutableStateFlow<Boolean>) {
                     composable("admin") { deep = K.deep; AdminScreen(open, { nav.navigate("agents") }, { nav.navigate("account") }) { nav.popBackStack() } }
                     composable("agents") { deep = K.deep; AgentsScreen { nav.popBackStack() } }
                 }
-                if (route == "home") Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 18.dp, end = 10.dp, top = 4.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    Text("kopyo", Modifier.background(HomeControl, CircleShape).padding(horizontal = 14.dp, vertical = 4.dp), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                    if (!reserve && activity != null) {
-                        Box(Modifier.weight(1f).padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
-                            Box(Modifier.background(HomeControl, CircleShape).padding(horizontal = 12.dp, vertical = 8.dp)) {
-                                AdmStatus(activity)
-                            }
-                        }
-                    }
-                    val me = graph.me.collectAsStateWithLifecycle().value
-                    val name = me?.username.orEmpty()
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (me?.admin == true) Round(Ico.gear, "Admin", { nav.navigate("admin") }, Modifier.background(HomeControl, CircleShape).testTag("admin_btn"))
-                        Box(Modifier.size(48.dp).clip(CircleShape).background(HomeControl).clickable(role = Role.Button) { nav.navigate("account") }.semantics { contentDescription = "Your account" }, Alignment.Center) {
-                            Text(name.take(1).uppercase(), style = MaterialTheme.typography.titleMedium)
-                        }
-                    }
+                if (!side && route == "home") Row(
+                    Modifier.fillMaxWidth().statusBarsPadding().padding(start = 18.dp, end = 10.dp, top = 4.dp),
+                    Arrangement.SpaceBetween, Alignment.CenterVertically
+                ) {
+                    Text("kopyo", Modifier.background(HomeControl, CircleShape).padding(horizontal = 14.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { AccountButtons(graph, nav) }
                 }
             }
             trouble?.let { Trouble(graph, it) { scope.launch { graph.refresh() } } }
@@ -177,6 +179,31 @@ private fun Main(graph: AppGraph, wantDownloads: MutableStateFlow<Boolean>) {
             }
         }
     }
+}
+
+@Composable
+private fun AccountButtons(graph: AppGraph, nav: NavHostController) {
+    val me by graph.me.collectAsStateWithLifecycle()
+    val circle = Modifier.size(48.dp).clip(CircleShape).background(HomeControl)
+    if (me?.admin == true) Round(Ico.gear, "Admin", { nav.navigate("admin") { launchSingleTop = true } }, circle.testTag("admin_btn"))
+    Box(circle.clickable(role = Role.Button) { nav.navigate("account") { launchSingleTop = true } }
+        .semantics { contentDescription = "Your account" }, Alignment.Center) {
+        Text(me?.username.orEmpty().take(1).uppercase(), style = MaterialTheme.typography.titleMedium)
+    }
+}
+
+@Composable
+private fun SidebarActivity(activity: String) {
+    var expanded by remember { mutableStateOf(false) }
+    val stage = activity.substringAfter(" · ").substringBefore(" · ")
+    val summary = Regex("""[0-9]+%""").find(stage)?.value ?: stage.substringBefore(' ')
+    Column(Modifier.fillMaxWidth().testTag("adm_status").clickable(role = Role.Button) { expanded = true }
+        .padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("ADM", color = K.ok, style = MaterialTheme.typography.labelMedium)
+        Text(summary, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    if (expanded) AlertDialog(onDismissRequest = { expanded = false }, text = { Text(activity) },
+        confirmButton = { Pill("Close", { expanded = false }) })
 }
 
 @Composable
